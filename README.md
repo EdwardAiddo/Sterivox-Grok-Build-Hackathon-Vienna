@@ -119,4 +119,8 @@ cd agent; pytest                                         # Annex 1 limit boundar
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Sterivox is a hackathon prototype, not a validated GMP system: do not use it for real batch release decisions.
+MIT, see [LICENSE](LICENSE).
+
+- `livekit-plugins-mazed` (Mazed Percept-1) is a private-beta third-party dependency under its own terms; it is not covered by this license.
+- The SOPs, zones, readings and deviations in this repo are fictional demo data.
+- Sterivox is a hackathon prototype, not a validated GMP system: do not use it for real batch release decisions.
