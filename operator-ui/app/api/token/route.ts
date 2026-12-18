@@ -1,76 +1,39 @@
 import { NextResponse } from 'next/server';
-import path from 'node:path';
-import { AccessToken, type VideoGrant } from 'livekit-server-sdk';
-
-// LiveKit keys live in the repo-root .env (shared with agent/ and mcp-server/).
-// Values already set (e.g. from operator-ui/.env.local) are not overwritten.
-if (!process.env.LIVEKIT_API_SECRET) {
-  try {
-    process.loadEnvFile(path.join(process.cwd(), '..', '.env'));
-  } catch {
-    // No repo-root .env: the POST handler reports missing credentials.
-  }
-}
+import { corsHeaders, issueConnection } from '@/lib/issue-token.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-type ConnectionDetails = {
-  serverUrl: string;
-  roomName: string;
-  participantName: string;
-  participantToken: string;
-};
-
 /**
- * Issues a participant token for the operator tablet.
- * Percept-1 auto-dispatches onto every new room, so this route never sets
- * RoomConfiguration.agents and never reads an agent name from the client.
- * Served by the Next app on port 5174. A standalone token process, if you run
- * one, belongs on 8790 — not 5173 or 8787.
+ * Issues a participant token.
+ * Operator (no role, or role=operator): new room fill-suite-2-<timestamp>, identity operator-*.
+ * QA (role=qa, identity qa-*): joins that room only after the operator has published it.
+ * Percept-1 auto-dispatches onto every new room, so this route never sets an agent name.
+ * The dashboard calls the standalone token server on port 8790; this route is the tablet.
  */
-export async function POST() {
-  const serverUrl = process.env.LIVEKIT_URL;
-  const apiKey = process.env.LIVEKIT_API_KEY;
-  const apiSecret = process.env.LIVEKIT_API_SECRET;
+export async function OPTIONS(request: Request) {
+  return new NextResponse(null, { status: 204, headers: corsHeaders(request.headers.get('origin') ?? undefined) });
+}
 
-  if (!serverUrl || !apiKey || !apiSecret) {
-    return NextResponse.json(
-      { error: 'LiveKit credentials are missing on the server.' },
-      { status: 500 },
-    );
+export async function POST(request: Request) {
+  const headers = corsHeaders(request.headers.get('origin') ?? undefined);
+  let input: Record<string, unknown> = {};
+  try {
+    const parsed = await request.json();
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>;
+  } catch {
+    input = {};
   }
 
   try {
-    const roomName = `sterivox-${crypto.randomUUID()}`;
-    const identity = `operator-${crypto.randomUUID().slice(0, 8)}`;
-    const participantName = 'Operator';
-    const grant: VideoGrant = {
-      room: roomName,
-      roomJoin: true,
-      canPublish: true,
-      canPublishData: true,
-      canSubscribe: true,
-    };
-    const token = new AccessToken(apiKey, apiSecret, {
-      identity,
-      name: participantName,
-      ttl: '15m',
-    });
-    token.addGrant(grant);
-    const participantToken = await token.toJwt();
-    const body: ConnectionDetails = {
-      serverUrl,
-      roomName,
-      participantName,
-      participantToken,
-    };
-    return NextResponse.json(body, {
-      headers: { 'Cache-Control': 'no-store' },
-    });
+    const body = await issueConnection(input);
+    return NextResponse.json(body, { headers });
   } catch (error) {
-    console.error('token route failed', error instanceof Error ? error.name : 'Error');
-    return NextResponse.json({ error: 'Could not issue a room token.' }, { status: 500 });
+    const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 500;
+    const message = error instanceof Error ? error.message : 'Could not issue a room token.';
+    const code = Number.isInteger(status) && status >= 400 && status < 600 ? status : 500;
+    if (code === 500) console.error('token route failed', error instanceof Error ? error.name : 'Error');
+    return NextResponse.json({ error: message }, { status: code, headers });
   }
 }

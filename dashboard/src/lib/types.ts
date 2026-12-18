@@ -42,6 +42,14 @@ export type Deviation = {
   created_at: string
 }
 
+export type CallRoom = {
+  id: number
+  room_name: string
+  status: 'active' | 'ended'
+  created_at: string
+  updated_at?: string
+}
+
 export type Cause = {
   label: string
   likelihood?: string

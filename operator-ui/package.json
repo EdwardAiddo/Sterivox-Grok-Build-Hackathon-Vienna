@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev --turbopack -p 5174",
     "build": "next build",
-    "start": "next start -p 5174"
+    "start": "next start -p 5174",
+    "token-server": "node token-server.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

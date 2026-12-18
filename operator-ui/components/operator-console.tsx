@@ -121,10 +121,31 @@ export function OperatorConsole() {
     setPending(ending ? 'end' : 'start');
     try {
       if (ending) {
+        const roomName = session.room.name;
+        if (roomName) {
+          await fetch('/api/call-room', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomName, status: 'ended' }),
+          });
+        }
         await session.end();
         return;
       }
       await session.start();
+      const roomName = session.room.name;
+      if (roomName) {
+        const published = await fetch('/api/call-room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomName, status: 'active' }),
+        });
+        if (!published.ok) {
+          const payload = await published.json().catch(() => ({}));
+          const detail = payload && typeof payload.error === 'string' ? payload.error : 'Could not publish the call room.';
+          setSessionError(detail);
+        }
+      }
       const track = trackRef.current;
       if (!track || track.mediaStreamTrack.readyState === 'ended') {
         setSessionError('The camera dropped. Allow the camera, then press Start session again.');
@@ -345,7 +366,10 @@ function StatusBanner({ result }: { result: ReadingResult | null }) {
       <div className="banner-ink">
         <p className="banner-word">{word}</p>
         {verdict === 'action' ? (
-          <p className="banner-id">{deviationId || 'Deviation number coming'}</p>
+          <>
+            <p className="banner-id">{deviationId || 'Deviation number coming'}</p>
+            <p className="banner-detail">QA notified – QA can join</p>
+          </>
         ) : (
           <p className="banner-detail">{detail}</p>
         )}

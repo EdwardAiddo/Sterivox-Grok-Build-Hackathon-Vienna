@@ -12,6 +12,7 @@ export function DeviationPanel({
   limit,
   onSign,
   onBack,
+  onJoin,
 }: {
   deviation: Deviation
   zone: Zone | undefined
@@ -19,6 +20,7 @@ export function DeviationPanel({
   limit: Limit | undefined
   onSign: (id: string, status: 'approved' | 'rejected', signedBy: string) => Promise<string | null>
   onBack: () => void
+  onJoin?: () => void
 }) {
   const report = splitReport(deviation.report_markdown)
   const causes = normalizeCauses(deviation.root_causes)
@@ -36,6 +38,11 @@ export function DeviationPanel({
           {zone ? ` · Grade ${zone.grade} · ${zone.name}` : ''}
         </p>
         <h1>{title}</h1>
+        {onJoin ? (
+          <button type="button" className="join-call join-call-block" onClick={onJoin}>
+            Join cleanroom call
+          </button>
+        ) : null}
         {reading ? (
           <div className="plate reading-plate">
             <p className={`reading-fact tone-${reading.status.toLowerCase()}`}>

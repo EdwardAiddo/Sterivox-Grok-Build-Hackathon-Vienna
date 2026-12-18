@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CleanroomCall } from './components/CleanroomCall'
 import { Clock } from './components/Clock'
 import { DeviationAlert } from './components/DeviationAlert'
 import { DeviationPanel } from './components/DeviationPanel'
@@ -33,6 +34,7 @@ const LIVE_TIP: Record<LiveState, string> = {
 export default function App() {
   const data = useDashboard()
   const route = useRoute()
+  const [callOpen, setCallOpen] = useState(false)
   const screen = route.screen
   const selected = data.deviations.find((item) => item.id === route.deviationId) ?? null
 
@@ -116,6 +118,7 @@ export default function App() {
             banner={banner}
             chartZone={chartZone}
             onOpen={(id) => go(`/deviations/${id}`)}
+            onJoin={() => setCallOpen(true)}
           />
         ) : null}
 
@@ -131,6 +134,7 @@ export default function App() {
             limit={data.limits.find((limit) => limit.grade === data.zones.find((zone) => zone.id === selected.zone_id)?.grade)}
             onSign={data.sign}
             onBack={() => go('/deviations')}
+            onJoin={selected && data.readings.find((reading) => reading.id === selected.reading_id)?.status === 'ACTION' ? () => setCallOpen(true) : undefined}
           />
         ) : null}
 
@@ -148,6 +152,7 @@ export default function App() {
         {screen === 'limits' && !data.loading ? <LimitsTable limits={data.limits} /> : null}
       </main>
       <DeviationAlert deviations={data.deviations} zones={data.zones} />
+      {callOpen ? <CleanroomCall roomName={data.callRoom?.room_name ?? null} onClose={() => setCallOpen(false)} /> : null}
       <footer className="footer">Code decides, Grok writes, a human signs.</footer>
     </div>
   )
@@ -162,6 +167,7 @@ function LiveScreen({
   banner,
   chartZone,
   onOpen,
+  onJoin,
 }: {
   zones: Zone[]
   readings: Reading[]
@@ -171,6 +177,7 @@ function LiveScreen({
   banner: Banner | null
   chartZone: Zone | undefined
   onOpen: (id: string) => void
+  onJoin: () => void
 }) {
   const latest = latestByZone(readings)
   const within = [...latest.values()].filter((reading) => reading.status === 'OK').length
@@ -191,9 +198,16 @@ function LiveScreen({
         <div className={`banner tone-${banner.tone}`}>
           <StatusMark status={banner.tone === 'alert' ? 'ALERT' : 'ACTION'} />
           <p>{banner.text}</p>
-          <button type="button" onClick={() => onOpen(banner.id)}>
-            {banner.draft ? 'Open draft report' : 'Open deviation'}
-          </button>
+          <div className="banner-actions">
+            {banner.action ? (
+              <button type="button" className="join-call" onClick={onJoin}>
+                Join cleanroom call
+              </button>
+            ) : null}
+            <button type="button" onClick={() => onOpen(banner.id)}>
+              {banner.draft ? 'Open draft report' : 'Open deviation'}
+            </button>
+          </div>
         </div>
       ) : null}
       <div className="live-split">
@@ -344,7 +358,7 @@ function LimitsTable({ limits }: { limits: Limit[] }) {
   )
 }
 
-type Banner = { id: string; text: string; tone: 'action' | 'alert'; draft: boolean }
+type Banner = { id: string; text: string; tone: 'action' | 'alert'; draft: boolean; action: boolean }
 
 function pickBanner(deviations: Deviation[], readings: Reading[], zones: Zone[]): Banner | null {
   const open = deviations.filter((item) => item.status === 'open' || item.status === 'draft_ready')
@@ -361,6 +375,7 @@ function pickBanner(deviations: Deviation[], readings: Reading[], zones: Zone[])
     id: deviation.id,
     tone,
     draft: deviation.status === 'draft_ready',
+    action: reading?.status === 'ACTION',
     text: `${tone.toUpperCase()} · ${deviation.id} ${where}${count}.${ready}`,
   }
 }

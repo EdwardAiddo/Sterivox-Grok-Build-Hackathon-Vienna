@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { isRlsError } from '../lib/rls'
 import { supabase, supabaseConfigError } from '../lib/supabase'
-import type { Deviation, DeviationStatus, Limit, Reading, Zone } from '../lib/types'
+import type { CallRoom, Deviation, DeviationStatus, Limit, Reading, Zone } from '../lib/types'
 
 export type LiveState = 'connecting' | 'live' | 'offline'
 
@@ -17,6 +17,7 @@ type DashboardState = {
   emptySuspectedRls: boolean
   live: LiveState
   flashId: string | null
+  callRoom: CallRoom | null
   sign: (id: string, status: Extract<DeviationStatus, 'approved' | 'rejected'>, signedBy: string) => Promise<string | null>
 }
 
@@ -31,6 +32,20 @@ export function useDashboard(): DashboardState {
   const [emptySuspectedRls, setEmptySuspectedRls] = useState(false)
   const [live, setLive] = useState<LiveState>('connecting')
   const [flashId, setFlashId] = useState<string | null>(null)
+  const [callRoom, setCallRoom] = useState<CallRoom | null>(null)
+
+  const refreshCallRoom = useCallback(async () => {
+    if (!supabase) return
+    const roomRes = await supabase
+      .from('call_rooms')
+      .select('*')
+      .eq('status', 'active')
+      .order('created_at', { ascending: false })
+      .limit(1)
+    if (roomRes.error) return
+    const row = ((roomRes.data ?? [])[0] as CallRoom | undefined) ?? null
+    setCallRoom(row)
+  }, [])
 
   const load = useCallback(async () => {
     if (!supabase) {
@@ -61,7 +76,8 @@ export function useDashboard(): DashboardState {
     setRlsBlocked(false)
     setEmptySuspectedRls(nextZones.length === 0)
     setLoading(false)
-  }, [])
+    await refreshCallRoom()
+  }, [refreshCallRoom])
 
   useEffect(() => {
     let cancelled = false
@@ -85,6 +101,9 @@ export function useDashboard(): DashboardState {
           const row = payload.new as Reading
           setFlashId(`reading-${row.id}`)
         }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'call_rooms' }, (payload) => {
+        applyCallRoom(payload as RealtimePostgresChangesPayload<CallRoom>, setCallRoom)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'deviations' }, (payload) => {
         setDeviations((prev) => applyDeviation(prev, payload as RealtimePostgresChangesPayload<Deviation>))
@@ -111,6 +130,11 @@ export function useDashboard(): DashboardState {
     const poll = window.setInterval(() => void load(), 8000)
     return () => window.clearInterval(poll)
   }, [live, load])
+
+  useEffect(() => {
+    const poll = window.setInterval(() => void refreshCallRoom(), 4000)
+    return () => window.clearInterval(poll)
+  }, [refreshCallRoom])
 
   const sign = useCallback(
     async (id: string, status: Extract<DeviationStatus, 'approved' | 'rejected'>, signedBy: string) => {
@@ -148,8 +172,24 @@ export function useDashboard(): DashboardState {
     emptySuspectedRls,
     live,
     flashId,
+    callRoom,
     sign,
   }
+}
+
+function applyCallRoom(payload: RealtimePostgresChangesPayload<CallRoom>, setRoom: Dispatch<SetStateAction<CallRoom | null>>) {
+  if (payload.eventType === 'DELETE') {
+    const id = payload.old.id
+    setRoom((prev) => (prev && prev.id === id ? null : prev))
+    return
+  }
+  const row = payload.new
+  if (!row || typeof row.room_name !== 'string') return
+  if (row.status === 'active') {
+    setRoom(row)
+    return
+  }
+  setRoom((prev) => (prev && prev.room_name === row.room_name ? null : prev))
 }
 
 function applyReading(prev: Reading[], payload: RealtimePostgresChangesPayload<Reading>): Reading[] {
