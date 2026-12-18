@@ -12,6 +12,7 @@ import os
 import random
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -443,6 +444,49 @@ async def add_operator_statement(deviation_id: str, statement: str) -> dict:
     return {"deviation_id": dev_id, "saved": True, "qa_notified": notified}
 
 
+@function_tool
+async def log_intervention(zone: str, kind: str, glove_port: str | None = None) -> dict:
+    """Record an intervention the operator just reported.
+
+    Args:
+        zone: zone id, one of FL-02-needle, FL-02-stopper, FILL-ROOM, AIRLOCK-B, PREP-C
+        kind: what happened, for example stopper jam
+        glove_port: glove port if they named one, for example GP-3
+    """
+    match = _match_zone(zone)
+    reason = (kind or "").strip()
+    if not reason:
+        raise ToolError("Tell me what kind of intervention it was.")
+    if len(reason) > 300:
+        raise ToolError("Keep the intervention reason short, then I can log it.")
+    port = (glove_port or "").strip() or None
+
+    def _insert():
+        client = _require_client()
+        row = {
+            "zone_id": match,
+            "kind": reason,
+            "operator_id": "OP-07",
+            "happened_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if port:
+            row["glove_port"] = port
+        res = client.table("interventions").insert(row).execute()
+        rows = res.data or []
+        if not rows or rows[0].get("id") is None:
+            raise ToolError("I couldn't save that intervention. Please try again or call QA.")
+        return rows[0]["id"]
+
+    intervention_id = await _db(_insert)
+    logger.info("log_intervention %s %s port=%s id=%s", match, reason, port, intervention_id)
+    return {
+        "intervention_id": intervention_id,
+        "zone": match,
+        "kind": reason,
+        "glove_port": port,
+    }
+
+
 INSTRUCTIONS = """You are Sterivox, the hands-free QA assistant on a tablet inside a pharmaceutical
 cleanroom (Fill Suite 2, filling line FL-02). The people talking to you are gowned aseptic operators:
 they cannot type, so everything happens by voice and camera.
@@ -467,6 +511,9 @@ you repeat the status the tool returned.
 - ACTION: say clearly that it is an action-limit excursion, call open_deviation, tell the operator
   QA is notified, and ask: "Was there any intervention or event in the last 10 minutes?"
   Save their answer with add_operator_statement.
+
+Interventions: when the operator reports an intervention (the line, the reason, and a glove port
+if they name one), call log_intervention.
 
 Never tell an operator to release, reject or restart a batch: that is QA's decision.
 Never invent SOP steps, limits or data."""
@@ -502,7 +549,7 @@ async def entrypoint(ctx: JobContext):
     await session.start(
         agent=Agent(
             instructions=INSTRUCTIONS,
-            tools=[log_reading, open_deviation, add_operator_statement],
+            tools=[log_reading, open_deviation, add_operator_statement, log_intervention],
         ),
         room=ctx.room,
     )

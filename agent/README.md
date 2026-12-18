@@ -26,3 +26,4 @@ interventions in the last 10 minutes. Their answer is saved with `add_operator_s
 POSTs the Grok Bot webhook (`GROKBOT_WEBHOOK_URL` and `GROKBOT_WEBHOOK_KEY`, same Bearer JSON call
 as the setup check). `GROKBOT_ENABLED` defaults to on. If no statement arrives, that webhook fires
 once, 90 seconds after the deviation was opened. A webhook failure does not undo the saved rows.
+When the operator reports an intervention, the agent calls `log_intervention` (zone, reason, optional glove port).
