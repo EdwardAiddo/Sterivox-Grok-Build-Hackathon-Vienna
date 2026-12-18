@@ -516,3 +516,33 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .mic-chip[aria-pressed="true"] { background: #e3f2ee; border-color: #0b5c52; }
 .mic-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Layout fixes: nothing overlaps, transcript always reachable. */
+.state-ink { overflow: hidden; }
+.state[data-log="on"] .transcript { min-height: 96px; }
+.state-word { overflow-wrap: anywhere; }
+.talk-button[aria-pressed="true"] { animation: talk-pulse 1.2s ease-in-out infinite; }
+@keyframes talk-pulse { 50% { filter: brightness(1.15); } }
+
+@media (max-height: 820px) and (min-width: 901px) {
+  .state-word { font-size: clamp(2.6rem, 4.6vw, 4rem); }
+  .state[data-visual="ok"] .state-word,
+  .state[data-visual="alert"] .state-word,
+  .state[data-visual="action"] .state-word { font-size: clamp(3rem, 5.4vw, 4.6rem); }
+  .voice-bars { height: 64px; }
+  .state-mark { width: min(30%, 140px); }
+  .session-button, .share-button, .talk-button { min-height: 84px; }
+}
+
+@media (max-width: 900px), (max-height: 640px) {
+  .console { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto; }
+  .stage { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+  .preview { height: min(42vh, 360px); }
+  .state { height: auto; min-height: 0; overflow: visible; }
+  .state-ink { height: auto; overflow: visible; }
+  .state-word { font-size: clamp(2.4rem, 9vw, 3.6rem); }
+  .voice-bars { height: 56px; }
+  .transcript { flex: none; max-height: 38vh; min-height: 120px; }
+  .buttons { flex-direction: column; }
+  .session-button, .share-button, .talk-button { width: 100%; min-height: 72px; }
+}

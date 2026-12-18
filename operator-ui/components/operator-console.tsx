@@ -243,13 +243,46 @@ export function OperatorConsole() {
     else await mic.unmute();
   }
 
+  // Push-to-talk: open the mic instantly; on release keep it open for a short tail so
+  // Percept-1 hears the trailing silence and knows the sentence ended. A quick tap
+  // (under 350 ms) latches the mic open until the next tap.
+  const pressAt = useRef(0);
+  const latched = useRef(false);
+  const tailTimer = useRef<number | null>(null);
+
   async function talk(on: boolean) {
     if (!holdToTalk) return;
-    setTalking(on);
     const mic = micTrack();
-    if (!mic) return;
-    if (on) await mic.unmute();
-    else await mic.mute();
+    if (on) {
+      if (tailTimer.current) window.clearTimeout(tailTimer.current);
+      tailTimer.current = null;
+      pressAt.current = Date.now();
+      if (latched.current) {
+        latched.current = false; // second tap: close
+        pressAt.current = 0;
+        closeMic();
+        return;
+      }
+      setTalking(true);
+      await mic?.unmute();
+      return;
+    }
+    if (!pressAt.current) return;
+    const held = Date.now() - pressAt.current;
+    pressAt.current = 0;
+    if (held < 350) {
+      latched.current = true; // tap: stay open until the next tap
+      return;
+    }
+    closeMic();
+  }
+
+  function closeMic() {
+    tailTimer.current = window.setTimeout(() => {
+      tailTimer.current = null;
+      setTalking(false);
+      void micTrack()?.mute();
+    }, 1200);
   }
 
   useEffect(() => {
@@ -351,11 +384,10 @@ export function OperatorConsole() {
                 aria-pressed={talking}
                 onPointerDown={() => void talk(true)}
                 onPointerUp={() => void talk(false)}
-                onPointerLeave={() => { if (talking) void talk(false); }}
                 onPointerCancel={() => void talk(false)}
                 onContextMenu={(e) => e.preventDefault()}
               >
-                {talking ? 'Listening… release when done' : 'Hold to talk (or Space)'}
+                {talking ? 'Mic open – speak now' : 'Hold or tap to talk (Space)'}
               </button>
             ) : null}
             {phase === 'live' ? (
