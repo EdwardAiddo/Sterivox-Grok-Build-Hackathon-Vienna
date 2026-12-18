@@ -116,3 +116,7 @@ cd agent; pytest                                         # Annex 1 limit boundar
 4. The agent asks about interventions. The operator answers: *"Stopper jam on FL-02 about five minutes ago, glove port 3."*
 5. About 50 s later the draft appears: summary, event table, Daytona statistics, ranked root causes, CAPA and Annex 1 references.
 6. QA reads it and signs with their name. The status changes to approved, and the audit chain still verifies.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Sterivox is a hackathon prototype, not a validated GMP system: do not use it for real batch release decisions.
