@@ -921,3 +921,6 @@ button.feed-row:hover { background: #e7f3ee; }
   .pulse { box-shadow: none; }
   .action-ring { opacity: 1; }
 }
+
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand-mark { display: block; width: 30px; height: 30px; border-radius: 7px; }

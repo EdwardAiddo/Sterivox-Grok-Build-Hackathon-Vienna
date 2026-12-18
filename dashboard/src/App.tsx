@@ -51,7 +51,7 @@ export default function App() {
         Skip to content
       </a>
       <header className="topbar">
-        <p className="brand">Sterivox</p>
+        <p className="brand"><img className="brand-mark" src="/sterivox-mark.svg" alt="" width={30} height={30} />Sterivox</p>
         <Tabs value={screen} onValueChange={(value) => go(value === 'live' ? '/live' : `/${value}`)}>
           <TabsList className="nav" aria-label="Primary">
             <TabsTrigger className="nav-tab" value="live">

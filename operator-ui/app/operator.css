@@ -77,7 +77,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .mast :focus-visible { outline-color: var(--housing-ink); }
 
-.brand-block { min-width: 0; }
+.brand-block {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: center;
+}
+.brand-mark { grid-row: span 2; width: 44px; height: 44px; border-radius: 10px; }
 
 .mast h1 {
   margin: 0;
@@ -545,4 +552,59 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .transcript { flex: none; max-height: 38vh; min-height: 120px; }
   .buttons { flex-direction: column; }
   .session-button, .share-button, .talk-button { width: 100%; min-height: 72px; }
+}
+
+/* Guided steps */
+.console { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.guide {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-step {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 2px solid transparent;
+  color: #4c6660;
+  transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+.guide-step[data-current="true"] { border-color: var(--teal); color: #10261f; box-shadow: var(--shadow); }
+.guide-step[data-done="true"] { background: #e3f2ee; color: #0b5c52; }
+.guide-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #d7e5e1;
+  font-weight: 800;
+}
+.guide-step[data-current="true"] .guide-num { background: var(--teal); color: #ffffff; }
+.guide-copy { display: grid; gap: 2px; min-width: 0; }
+.guide-copy strong { font-size: 1.05rem; }
+.guide-copy span { font-size: 0.95rem; line-height: 1.25; }
+
+/* Cap big type so it never overflows */
+.state-word { font-size: clamp(2.4rem, 4.8vw, 4.4rem); }
+.state[data-visual="ok"] .state-word,
+.state[data-visual="alert"] .state-word,
+.state[data-visual="action"] .state-word { font-size: clamp(2.8rem, 5.6vw, 5rem); }
+.state-count, .state-id { font-size: clamp(1.6rem, 3vw, 2.6rem); }
+
+@media (max-width: 900px), (max-height: 640px) {
+  .console { grid-template-rows: auto auto auto auto; }
+  .guide { grid-template-columns: 1fr; }
+  .guide-step:not([data-current="true"]) { display: none; }
+}
+@media (max-height: 820px) and (min-width: 901px) {
+  .guide-copy span { display: none; }
+  .guide-step { padding: 8px 12px; }
 }

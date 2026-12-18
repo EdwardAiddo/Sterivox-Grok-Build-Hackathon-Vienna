@@ -352,11 +352,15 @@ export function OperatorConsole() {
       <section className="console" ref={rootRef} aria-label="Sterivox operator console">
         <header className="mast">
           <div className="brand-block">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="brand-mark" src="/sterivox-mark.svg" alt="" width={44} height={44} />
             <h1>Sterivox</h1>
             <p className="place">Fill Suite 2</p>
           </div>
           <ModeSwitch mode={mode} onSelect={chooseMode} />
         </header>
+
+        {mode === 'guided' ? <GuideSteps phase={phase} /> : null}
 
         <div className="stage">
           <CameraWell videoRef={videoRef} camError={camError} />
@@ -685,5 +689,52 @@ function SessionFace({
         </div>
       </div>
     </div>
+  );
+}
+
+
+const GUIDE = [
+  { title: 'Start', text: 'Press Start session' },
+  { title: 'Measure', text: 'Say "particle count, needle zone" and hold the counter to the camera' },
+  { title: 'Confirm', text: 'Say "yes" if the numbers are right, then answer the question' },
+];
+
+function GuideSteps({ phase }: { phase: 'idle' | 'starting' | 'live' }) {
+  const transcriptions = useTranscriptions();
+  const { localParticipant } = useLocalParticipant();
+  const ref = useRef<HTMLOListElement>(null);
+  const agentLines = transcriptions
+    .filter((line) => line.participantInfo.identity !== localParticipant.identity)
+    .map((line) => line.text.toLowerCase());
+  const last = agentLines[agentLines.length - 1] ?? '';
+  const confirming = /correct\?|is that right|logged|deviation|within limits|alert limit|action/.test(last);
+  const step = phase !== 'live' ? 0 : confirming ? 2 : 1;
+
+  useGSAP(
+    () => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      gsap.fromTo('.guide-step[data-current="true"]', { scale: 0.97 }, { scale: 1, duration: 0.25, ease: 'power2.out' });
+    },
+    { dependencies: [step], scope: ref },
+  );
+
+  return (
+    <ol className="guide" ref={ref} aria-label="What to do next">
+      {GUIDE.map((item, index) => (
+        <li
+          key={item.title}
+          className="guide-step"
+          data-current={index === step}
+          data-done={index < step}
+          aria-current={index === step ? 'step' : undefined}
+        >
+          <span className="guide-num">{index < step ? '✓' : index + 1}</span>
+          <span className="guide-copy">
+            <strong>{item.title}</strong>
+            <span>{item.text}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
