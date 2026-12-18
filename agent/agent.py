@@ -534,6 +534,7 @@ async def log_reading(
 
     reading_id, dev_id = await _db(_insert)
     logger.info("log_reading %s grade %s: %s / %s -> %s id=%s dev=%s", match, grade, um05, um5, status, reading_id, dev_id)
+    cancel_remeasure(match)  # a new reading for this zone replaces any pending reminder
     result = {
         "reading_id": reading_id,
         "zone": match,
@@ -546,7 +547,167 @@ async def log_reading(
         _arm_statement_timeout(dev_id, _webhook_payload(dev_id, reading, match))
         result["deviation_id"] = dev_id
         result["deviation_opened"] = True
+    if status == "ALERT":
+        delay = schedule_remeasure(match)
+        result["remeasure_reminder_in_s"] = delay
+        result["say"] = "Above the alert limit. I will remind you to repeat the count."
     return result
+
+
+# --- ALERT follow-up: one proactive reminder per zone, cancelled by the next reading there.
+_active_session = None  # the AgentSession of this job (one job per process)
+_remeasure_tasks: dict[str, asyncio.Task] = {}
+
+
+def remeasure_delay_s() -> int:
+    try:
+        return max(1, int((os.getenv("REMEASURE_DELAY_S") or "300").strip()))
+    except ValueError:
+        return 300
+
+
+def cancel_remeasure(zone: str) -> bool:
+    task = _remeasure_tasks.pop(zone, None)
+    if task is not None and not task.done() and task is not asyncio.current_task():
+        task.cancel()
+        return True
+    return False
+
+
+async def _remind_remeasure(zone: str, delay: int) -> None:
+    try:
+        await asyncio.sleep(delay)
+    except asyncio.CancelledError:
+        return
+    _remeasure_tasks.pop(zone, None)
+    session = _active_session
+    if session is None:
+        logger.info("re-measure reminder for %s skipped: no live session", zone)
+        return
+    logger.info("re-measure reminder for %s", zone)
+    try:
+        session.generate_reply(
+            instructions=f"In one short sentence, remind the operator to repeat the particle count for {zone} now, per SOP-EM-022."
+        )
+    except Exception as exc:
+        logger.warning("re-measure reminder failed (%s)", type(exc).__name__)
+
+
+def schedule_remeasure(zone: str, delay: int | None = None) -> int:
+    """Arm the re-measure reminder for an ALERT zone. Returns the delay in seconds."""
+    wait = delay if delay is not None else remeasure_delay_s()
+    cancel_remeasure(zone)
+    _remeasure_tasks[zone] = asyncio.create_task(_remind_remeasure(zone, wait))
+    return wait
+
+
+# --- Zone memory: what happened recently, so the agent can say it.
+def _ago(ts: str | None) -> str:
+    if not ts:
+        return "unknown time"
+    try:
+        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return ts
+    minutes = int((datetime.now(timezone.utc) - when).total_seconds() // 60)
+    if minutes < 1:
+        return "just now"
+    if minutes < 90:
+        return f"{minutes} min ago"
+    if minutes < 48 * 60:
+        return f"{round(minutes / 60)} h ago"
+    return f"{round(minutes / 1440)} days ago"
+
+
+def zone_history(client, zone: str, readings: int = 5) -> dict:
+    """Compact recent history for one zone (sync; call via _db)."""
+    since_2h = datetime.fromtimestamp(time.time() - 7200, timezone.utc).isoformat()
+    rows = (
+        client.table("readings").select("um_0_5,um_5,status,taken_at")
+        .eq("zone_id", zone).order("taken_at", desc=True).limit(readings).execute().data or []
+    )
+    devs = (
+        client.table("deviations").select("id,status,created_at")
+        .eq("zone_id", zone).in_("status", ["open", "draft_ready"])
+        .order("created_at", desc=True).limit(5).execute().data or []
+    )
+    ivs = (
+        client.table("interventions").select("kind,glove_port,happened_at")
+        .eq("zone_id", zone).gte("happened_at", since_2h)
+        .order("happened_at", desc=True).limit(5).execute().data or []
+    )
+    cal = (
+        client.table("calibrations").select("instrument_id,next_due,result")
+        .eq("zone_id", zone).order("next_due", desc=True).limit(1).execute().data or []
+    )
+    return {
+        "zone": zone,
+        "grade": ZONES.get(zone),
+        "last_readings": [
+            {"um_0_5": r["um_0_5"], "um_5": r["um_5"], "status": r["status"], "when": _ago(r.get("taken_at"))}
+            for r in rows
+        ],
+        "open_deviations": [{"id": d["id"], "status": d["status"], "opened": _ago(d.get("created_at"))} for d in devs],
+        "interventions_last_2h": [
+            {"kind": i.get("kind"), "glove_port": i.get("glove_port"), "when": _ago(i.get("happened_at"))} for i in ivs
+        ],
+        "calibration": cal[0] if cal else None,
+    }
+
+
+def format_zone_line(h: dict) -> str:
+    parts = [f"{h['zone']} (Grade {h['grade']}):"]
+    if h["last_readings"]:
+        r = h["last_readings"][0]
+        parts.append(f"last reading {r['status']} {r['um_0_5']:,} at 0.5 micron, {r['when']}")
+        statuses = [x["status"] for x in h["last_readings"]]
+        parts.append(f"last {len(statuses)}: {', '.join(statuses)}")
+    else:
+        parts.append("no readings yet")
+    if h["open_deviations"]:
+        parts.append("OPEN deviations: " + ", ".join(f"{d['id']} ({d['status']}, {d['opened']})" for d in h["open_deviations"]))
+    if h["interventions_last_2h"]:
+        parts.append("interventions: " + ", ".join(f"{i['kind']} {i['when']}" for i in h["interventions_last_2h"]))
+    if h["calibration"]:
+        c = h["calibration"]
+        parts.append(f"counter {c.get('instrument_id')} calibration due {c.get('next_due')}")
+    return parts[0] + " " + "; ".join(parts[1:])
+
+
+def build_zone_context() -> str:
+    """Plant context injected at session start: Grade A zones in detail, open deviations everywhere."""
+    client = _supabase()
+    if client is None:
+        return ""
+    try:
+        lines = [format_zone_line(zone_history(client, z)) for z, g in ZONES.items() if g == "A"]
+        others = (
+            client.table("deviations").select("id,zone_id,status")
+            .in_("status", ["open", "draft_ready"]).execute().data or []
+        )
+        others = [d for d in others if ZONES.get(d.get("zone_id")) != "A"]
+        if others:
+            lines.append("Open deviations in other zones: " + ", ".join(f"{d['id']} {d['zone_id']}" for d in others))
+        return "\n".join(f"- {line}" for line in lines)
+    except Exception as exc:
+        logger.warning("zone context not loaded (%s)", _safe_err(exc))
+        return ""
+
+
+@function_tool
+@_traced
+async def get_zone_history(zone: str) -> dict:
+    """Recent history of one zone: last readings with age, open deviations, interventions in the
+    last 2 hours, counter calibration. Use it when asked "what was the last reading" or before
+    telling the operator about an open deviation.
+
+    Args:
+        zone: zone id, one of FL-02-needle, FL-02-stopper, FILL-ROOM, AIRLOCK-B, PREP-C
+    """
+    match = _match_zone(zone)
+    h = await _db(lambda: zone_history(_require_client(), match))
+    h["summary"] = format_zone_line(h)
+    return h
 
 
 def _webhook_lock_for_loop() -> asyncio.Lock:
@@ -831,6 +992,11 @@ Repeat the status the tool returns. Never decide pass or fail yourself.
   deviation number, say QA is being notified, and ask about any intervention or event in the last
   10 minutes. Save their answer with add_operator_statement, then say "Thank you, QA has it."
 
+Memory: the plant context below was loaded at session start. When it helps, mention it briefly,
+for example "The last reading here was OK, one thousand two hundred fifty, forty minutes ago" or
+"There is already an open deviation on this zone". For fresher history call get_zone_history.
+After an ALERT, a reminder to repeat the count comes by itself; just tell them you will remind them.
+
 When they report an intervention, call log_intervention with the zone, the reason, and the glove
 port if they name one.
 
@@ -874,14 +1040,26 @@ async def entrypoint(ctx: JobContext):
 
     @session.on("close")
     def _on_close(ev):
+        global _active_session
         logger.info("session closed: %s", ev.reason)
+        _active_session = None
+        for zone in list(_remeasure_tasks):
+            cancel_remeasure(zone)
         _close_session_trace()
+
+    global _active_session
+    _active_session = session
+    zone_ctx = await asyncio.to_thread(build_zone_context)
+    instructions = INSTRUCTIONS
+    if zone_ctx:
+        instructions += "\n\nPlant context (loaded at session start):\n" + zone_ctx
+        logger.info("zone context loaded (%d lines)", zone_ctx.count("\n") + 1)
 
     try:
         await session.start(
             agent=Agent(
-                instructions=INSTRUCTIONS,
-                tools=[log_reading, lookup_sop, add_operator_statement, log_intervention],
+                instructions=instructions,
+                tools=[log_reading, get_zone_history, lookup_sop, add_operator_statement, log_intervention],
             ),
             room=ctx.room,
         )

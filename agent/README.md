@@ -31,3 +31,11 @@ Procedure questions go through `lookup_sop`, which searches `sops/` locally and 
 `LANGFUSE_ENABLED` defaults to on when `LANGFUSE_PUBLIC_KEY` is set: one trace per LiveKit session,
 one span per tool call. A tracing failure does not fail the tool. The session does not use the
 15-second user-away prompt, so a silent measurement is not interrupted.
+
+**Memory and follow-ups.** At session start the agent loads a short plant context from Supabase (last 5
+readings per Grade A zone, open deviations, interventions in the last 2 h, counter calibration) and adds it
+to its instructions, so it can say "the last reading here was OK, 1,250, forty minutes ago" or "there is
+already an open deviation on this zone". `get_zone_history(zone)` gives the same summary on demand.
+After an ALERT reading the agent reminds the operator to repeat the count after `REMEASURE_DELAY_S`
+seconds (default 300; use 30 for a demo). A new reading for that zone cancels the reminder.
+`pytest` covers this in `test_remeasure.py`.
