@@ -1102,3 +1102,12 @@ button, .nav-tab, .view-toggle, .glossary-chip { transition: background-color 18
   .footer { padding-left: 16px; }
   .topbar { grid-template-columns: 1fr; }
 }
+
+.zone-float { white-space: nowrap; font-size: 13px; padding: 4px 9px; }
+.zone-word { font-weight: 500; color: var(--ink-soft); }
+.zone-word[data-status="ALERT"] { color: #8a5a10; font-weight: 700; }
+.zone-word[data-status="ACTION"] { color: #9b1c1c; font-weight: 700; }
+
+.scene-wrap { position: relative; width: 100%; height: 100%; }
+.scene-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.scene-labels .zone-label { position: absolute; left: 0; top: 0; will-change: transform; }
