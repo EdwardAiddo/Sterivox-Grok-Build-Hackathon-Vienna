@@ -6,8 +6,12 @@ Confirmed readings are stored in Supabase. classify() owns the limit check.
 Run:  python agent.py dev     (console mode is NOT supported by Percept-1)
 """
 import asyncio
+import json
 import logging
 import os
+import random
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Literal
 
@@ -47,6 +51,12 @@ ZONES = {  # zone id -> grade (from the Supabase seed)
 }
 
 _client = None
+# One Grok Bot webhook per deviation: either the operator statement, or this wait.
+STATEMENT_WAIT_S = 90
+_webhook_sent: set[str] = set()
+_webhook_ok: set[str] = set()
+_pending_webhooks: dict[str, asyncio.Task] = {}
+_webhook_lock: asyncio.Lock | None = None
 
 
 def classify(grade: str, um_0_5: int, um_5: int) -> str:
@@ -223,6 +233,162 @@ async def log_reading(
     }
 
 
+def _webhook_lock_for_loop() -> asyncio.Lock:
+    global _webhook_lock
+    if _webhook_lock is None:
+        _webhook_lock = asyncio.Lock()
+    return _webhook_lock
+
+
+def _post_grokbot(payload: dict) -> bool:
+    """POST exactly like setup check 07: Bearer key, JSON body. Never raises."""
+    enabled = os.getenv("GROKBOT_ENABLED")
+    if enabled is not None and enabled.strip().lower() in {"0", "false", "no", "off"}:
+        logger.info("grok bot webhook disabled")
+        return False
+    url = (os.getenv("GROKBOT_WEBHOOK_URL") or "").strip()
+    key = (os.getenv("GROKBOT_WEBHOOK_KEY") or "").strip()
+    if not url or not key:
+        logger.warning("grok bot webhook skipped; endpoint is not configured")
+        return False
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            res.read()
+            return res.status == 200
+    except urllib.error.HTTPError as exc:
+        logger.warning("grok bot webhook HTTP %s", exc.code)
+        return False
+    except Exception as exc:
+        logger.warning("grok bot webhook failed (%s)", type(exc).__name__)
+        return False
+
+
+def _webhook_payload(deviation_id: str, reading: dict, zone: str) -> dict:
+    return {
+        "deviation_id": deviation_id,
+        "reading_id": reading["id"],
+        "zone": zone,
+        "um_0_5": reading["um_0_5"],
+        "um_5": reading["um_5"],
+        "status": reading["status"],
+    }
+
+
+async def notify_qa_once(deviation_id: str, payload: dict) -> bool:
+    """Fire the Grok Bot webhook at most once. A failed POST does not raise."""
+    async with _webhook_lock_for_loop():
+        if deviation_id in _webhook_sent:
+            return deviation_id in _webhook_ok
+        _webhook_sent.add(deviation_id)
+        task = _pending_webhooks.pop(deviation_id, None)
+    if task is not None and task is not asyncio.current_task():
+        task.cancel()
+    try:
+        ok = await asyncio.to_thread(_post_grokbot, payload)
+    except Exception as exc:
+        logger.warning("grok bot webhook failed (%s)", type(exc).__name__)
+        ok = False
+    if ok:
+        _webhook_ok.add(deviation_id)
+    return ok
+
+
+async def _webhook_if_no_statement(deviation_id: str, payload: dict) -> None:
+    try:
+        await asyncio.sleep(STATEMENT_WAIT_S)
+        await notify_qa_once(deviation_id, payload)
+    except asyncio.CancelledError:
+        return
+
+
+def _arm_statement_timeout(deviation_id: str, payload: dict) -> None:
+    current = _pending_webhooks.get(deviation_id)
+    if current is not None and not current.done():
+        return
+    _pending_webhooks[deviation_id] = asyncio.create_task(
+        _webhook_if_no_statement(deviation_id, payload)
+    )
+
+
+@function_tool
+async def open_deviation(reading_id: int, zone: str) -> dict:
+    """Open a deviation for an action-limit reading. Inserts only; QA is notified when the
+    operator's statement is saved, or 90 seconds later if they don't answer.
+
+    Args:
+        reading_id: id returned by log_reading
+        zone: zone id for that reading
+    """
+    match = _match_zone(zone)
+    try:
+        rid = int(reading_id)
+    except (TypeError, ValueError):
+        raise ToolError("I need the reading number before I can open a deviation.") from None
+    if rid < 1:
+        raise ToolError("I need the reading number before I can open a deviation.")
+
+    def _insert():
+        client = _require_client()
+        got = (
+            client.table("readings")
+            .select("id,zone_id,um_0_5,um_5,status")
+            .eq("id", rid)
+            .limit(1)
+            .execute()
+        )
+        rows = got.data or []
+        if not rows:
+            raise ToolError("I couldn't find that reading. Please log the particle count again.")
+        reading = rows[0]
+        if str(reading.get("zone_id")) != match:
+            raise ToolError("That reading is for a different zone. Please log it again.")
+        last_error: BaseException | None = None
+        for _ in range(6):
+            dev_id = f"DEV-26-{random.randint(0, 9999):04d}"
+            try:
+                res = (
+                    client.table("deviations")
+                    .insert(
+                        {
+                            "id": dev_id,
+                            "reading_id": rid,
+                            "zone_id": match,
+                            "status": "open",
+                        }
+                    )
+                    .execute()
+                )
+            except Exception as exc:
+                if "23505" in str(exc) or "duplicate" in str(exc).lower():
+                    last_error = exc
+                    continue
+                raise
+            if res.data:
+                return dev_id, reading
+        if last_error is not None:
+            logger.error("deviation id collision (%s)", _safe_err(last_error))
+        raise ToolError("I couldn't open a deviation number. Please try again or call QA.")
+
+    dev_id, reading = await _db(_insert)
+    _arm_statement_timeout(dev_id, _webhook_payload(dev_id, reading, match))
+    logger.info("open_deviation %s reading %s zone %s", dev_id, rid, match)
+    return {
+        "deviation_id": dev_id,
+        "reading_id": rid,
+        "zone": match,
+        "status": "open",
+    }
+
+
 INSTRUCTIONS = """You are Sterivox, the hands-free QA assistant on a tablet inside a pharmaceutical
 cleanroom (Fill Suite 2, filling line FL-02). The people talking to you are gowned aseptic operators:
 they cannot type, so everything happens by voice and camera.
@@ -244,8 +410,8 @@ the display, and "voice" when the operator spoke them. You never decide pass or 
 you repeat the status the tool returned.
 - OK: "Logged, within limits."
 - ALERT: say it is above the alert limit and ask for a repeat measurement in 5 minutes.
-- ACTION: say clearly that it is an action-limit excursion, that QA must be notified, and ask:
-  "Was there any intervention or event in the last 10 minutes?"
+- ACTION: say clearly that it is an action-limit excursion, call open_deviation, tell the operator
+  QA is notified, and ask: "Was there any intervention or event in the last 10 minutes?"
 
 Never tell an operator to release, reject or restart a batch: that is QA's decision.
 Never invent SOP steps, limits or data."""
@@ -279,7 +445,7 @@ async def entrypoint(ctx: JobContext):
         logger.info("session closed: %s", ev.reason)
 
     await session.start(
-        agent=Agent(instructions=INSTRUCTIONS, tools=[log_reading]),
+        agent=Agent(instructions=INSTRUCTIONS, tools=[log_reading, open_deviation]),
         room=ctx.room,
     )
     await session.generate_reply(
