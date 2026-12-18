@@ -162,7 +162,7 @@ export function OperatorConsole() {
           setSessionError(detail);
         }
       }
-      await prepareMic();
+      void prepareMic().catch(() => undefined);
       const track = trackRef.current;
       if (!track || track.mediaStreamTrack.readyState === 'ended') {
         setSessionError('The camera dropped. Allow the camera, then press Start session again.');
@@ -340,7 +340,7 @@ export function OperatorConsole() {
 
   const buttonLabel = pending === 'end'
     ? 'Ending session'
-    : pending === 'start' || phase === 'starting'
+    : phase === 'starting' || (pending === 'start' && phase !== 'live')
       ? 'Starting session'
       : phase === 'live'
         ? 'End session'
@@ -377,7 +377,7 @@ export function OperatorConsole() {
               className="session-button"
               data-phase={phase}
               onClick={() => void onPress()}
-              disabled={pending !== null || phase === 'starting'}
+              disabled={pending === 'end' || phase === 'starting' || (pending === 'start' && phase !== 'live')}
             >
               {buttonLabel}
             </button>
