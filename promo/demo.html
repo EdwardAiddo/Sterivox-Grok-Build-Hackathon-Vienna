@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sterivox promo 16:9</title>
+<style>
+@font-face { font-family: Inst; src: url(fonts/instrument-sans-latin-400-normal.woff2); font-weight: 400; }
+@font-face { font-family: Inst; src: url(fonts/instrument-sans-latin-600-normal.woff2); font-weight: 600; }
+@font-face { font-family: Inst; src: url(fonts/instrument-sans-latin-700-normal.woff2); font-weight: 700; }
+@font-face { font-family: Mono; src: url(fonts/jetbrains-mono-latin-400-normal.woff2); font-weight: 400; }
+@font-face { font-family: Mono; src: url(fonts/jetbrains-mono-latin-600-normal.woff2); font-weight: 600; }
+:root {
+  --paper: #F4F2EE; --paper2: #FBFAF7; --ink: #1C1B19; --soft: #5f5b54; --line: #d9d4ca;
+  --accent: #0C4A45; --mint: #cfe6dc; --ok: #1f7a4d; --alert: #8a5a10; --alert-bg: #f6e9cf; --action: #9b1c1c; --action-bg: #f6dcdc;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+body { font-family: Inst, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.scene { position: absolute; inset: 0; overflow: hidden; visibility: hidden; }
+.bg { position: absolute; inset: -10%; --gx: 30%; --gy: 30%;
+  background: radial-gradient(900px 700px at var(--gx) var(--gy), rgba(12,74,69,.10), transparent 70%), var(--paper);
+}
+.bg::after { content: ""; position: absolute; inset: 0;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px; opacity: .28; }
+.dark .bg { background: radial-gradient(1000px 800px at var(--gx) var(--gy), rgba(12,74,69,.55), transparent 70%), #151513; }
+.dark .bg::after { opacity: .06; }
+.dark { color: #f4f2ee; }
+.cam { position: absolute; inset: 0; transform-origin: 50% 50%; }
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 28px; }
+.big { font-size: 104px; font-weight: 700; letter-spacing: -.035em; line-height: 1.02; }
+.mid { font-size: 64px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
+.small { font-size: 34px; color: var(--soft); font-weight: 400; }
+.dark .small { color: #b9b4aa; }
+.w { display: inline-block; }
+.hl { position: relative; display: inline-block; }
+.hl .mark { position: absolute; left: -6px; right: -6px; bottom: 6px; height: 34%; background: var(--mint); z-index: -1; transform-origin: 0 50%; transform: scaleX(0); border-radius: 6px; }
+.hl.red .mark { background: #f2c9c9; }
+.dark .hl .mark { background: rgba(207,230,220,.25); }
+.mono { font-family: Mono, monospace; }
+.squircle { border-radius: 28px; }
+.caption { position: absolute; left: 96px; top: 70px; width: 1050px; display: flex; gap: 22px; align-items: flex-start; }
+.step { flex: none; width: 64px; height: 64px; border-radius: 18px; background: var(--accent); color: #fff; font: 600 34px Mono, monospace; display: grid; place-items: center; }
+.caption h2 { font-size: 46px; font-weight: 600; letter-spacing: -.025em; line-height: 1.12; }
+.caption p { font-size: 28px; color: var(--soft); margin-top: 8px; }
+.win { position: absolute; background: var(--paper2); border: 1.5px solid var(--line); border-radius: 26px; overflow: hidden; box-shadow: 0 30px 80px -40px rgba(28,27,25,.45); }
+.win .bar { height: 44px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 9px; padding: 0 18px; font: 400 18px Mono, monospace; color: var(--soft); }
+.win .bar i { width: 12px; height: 12px; border-radius: 50%; background: #d9d4ca; display: inline-block; }
+.win .bar span { margin-left: 14px; }
+.win img { display: block; width: 100%; }
+.pill { display: inline-flex; align-items: center; gap: 14px; padding: 16px 30px; border-radius: 20px; font-weight: 700; font-size: 44px; }
+.pill.action { background: var(--action-bg); color: var(--action); border: 3px solid var(--action); }
+.pill.ok { background: #dcefe5; color: var(--ok); border: 3px solid var(--ok); }
+.bubble { position: absolute; max-width: 620px; padding: 22px 28px; border-radius: 26px; font-size: 34px; line-height: 1.25; border: 1.5px solid var(--line); background: #fff; }
+.bubble b { display: block; font: 600 18px Mono, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin-bottom: 6px; }
+.bubble.op { background: var(--accent); color: #fff; border-color: var(--accent); }
+.bubble.op b { color: #bfe0d5; }
+.chip { position: absolute; padding: 16px 24px; border-radius: 18px; background: #fff; border: 1.5px solid var(--line); font-size: 30px; font-weight: 600; display: flex; align-items: center; gap: 14px; box-shadow: 0 18px 40px -26px rgba(28,27,25,.5); }
+.chip em { font-style: normal; font: 400 20px Mono, monospace; color: var(--soft); }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+.stamp { position: absolute; padding: 14px 34px; border: 5px solid var(--ok); color: var(--ok); font: 700 58px Inst, sans-serif; letter-spacing: .06em; border-radius: 20px; background: rgba(244,242,238,.92); white-space: nowrap; }
+.counter { font: 600 220px Mono, monospace; letter-spacing: -.04em; color: var(--action); line-height: 1; }
+.vs { font: 400 44px Mono, monospace; color: #b9b4aa; }
+.logo { width: 150px; height: 150px; }
+.sponsors { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 18px; width: 1400px; }
+.sponsors span { padding: 12px 22px; border: 1.5px solid var(--line); border-radius: 16px; font-size: 28px; font-weight: 600; background: var(--paper2); }
+.progress { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--accent); width: 0; z-index: 10; }
+</style>
+</head>
+<body>
+
+<!-- S1 problem -->
+<section class="scene dark" id="s1"><div class="cam"><div class="bg"></div>
+  <div class="center">
+    <div class="big" id="s1a"><span class="w">Grade</span> <span class="w">A</span> <span class="w">cleanroom.</span></div>
+    <div class="mid" id="s1b"><span class="w">Gowned.</span> <span class="w">Gloved.</span> <span class="w">Behind</span> <span class="w">a</span> <span class="w">barrier.</span></div>
+    <div class="small" id="s1c">The operator can't type.</div>
+  </div>
+</div></section>
+
+<!-- S2 excursion -->
+<section class="scene dark" id="s2"><div class="cam"><div class="bg"></div>
+  <div class="center">
+    <div class="small" id="s2a">Particles ≥ 0.5 µm, needle zone</div>
+    <div class="counter" id="s2n">0</div>
+    <div class="vs" id="s2b">limit 3,520</div>
+    <div class="mid" id="s2c">Today: paper, phone calls, <span class="hl red"><span class="mark"></span>days</span> of deviation reports.</div>
+  </div>
+</div></section>
+
+<!-- S3 brand -->
+<section class="scene" id="s3"><div class="cam"><div class="bg"></div>
+  <div class="center">
+    <img class="logo" id="s3l" src="assets/sterivox-mark.svg" alt="">
+    <div class="big" id="s3a">Sterivox</div>
+    <div class="small" id="s3b">A voice and camera assistant for the cleanroom.</div>
+  </div>
+</div></section>
+
+<!-- S4 step 1: say it -->
+<section class="scene" id="s4"><div class="cam"><div class="bg"></div>
+  <div class="caption" id="s4c"><div class="step">1</div><div><h2>Say it, show it.</h2><p>"Particle count, needle zone" + hold up the counter.</p></div></div>
+  <div class="win" id="s4w" style="left: 96px; top: 250px; width: 1050px;"><div class="bar"><i></i><i></i><i></i><span>operator · Fill Suite 2</span></div><img src="assets/op_live.png" alt=""></div>
+  <div class="bubble op" id="b1" style="left: 1230px; top: 300px;"><b>Operator</b>Particle count, needle zone.</div>
+  <div class="bubble" id="b2" style="left: 1230px; top: 470px;"><b>Sterivox</b>I read 4,180 at 0.5 µm and 12 at 5 µm. Correct?</div>
+  <div class="bubble op" id="b3" style="left: 1230px; top: 690px;"><b>Operator</b>Yes.</div>
+</div></section>
+
+<!-- S5 step 2: code decides -->
+<section class="scene" id="s5"><div class="cam"><div class="bg"></div>
+  <div class="caption" id="s5c"><div class="step">2</div><div><h2>Code decides.</h2><p>4,180 is over the Grade A limit of 3,520. A rule, not a guess.</p></div></div>
+  <div class="win" id="s5w" style="left: 96px; top: 250px; width: 1240px; height: 790px;"><div class="bar"><i></i><i></i><i></i><span>QA dashboard · live</span></div><img src="assets/dash_suite.png" alt=""></div>
+  <div style="position:absolute; left: 1400px; top: 330px;" id="s5p"><span class="pill action">ACTION</span></div>
+  <div class="chip" id="s5d" style="left: 1400px; top: 470px;"><span class="dot" style="background: var(--action)"></span>Deviation opened<em id="s5id">DEV-26-9942</em></div>
+  <div class="chip" id="s5e" style="left: 1400px; top: 570px;"><span class="dot"></span>Statement logged<em>glove port 3</em></div>
+</div></section>
+
+<!-- S6 step 3: Grok writes -->
+<section class="scene" id="s6"><div class="cam"><div class="bg"></div>
+  <div class="caption" id="s6c"><div class="step">3</div><div><h2>Grok writes the investigation.</h2><p>Grok Bot drafts it through our MCP server, in about a minute.</p></div></div>
+  <div class="win" id="s6w" style="left: 96px; top: 250px; width: 1100px; height: 790px;"><div class="bar"><i></i><i></i><i></i><span>investigation draft</span></div>
+    <div style="height: 746px; overflow: hidden;"><img id="s6img" src="assets/dash_report_full.png" alt=""></div></div>
+  <div class="chip" id="c1" style="left: 1270px; top: 330px;"><span class="dot"></span>Baseline statistics<em>Daytona sandbox</em></div>
+  <div class="chip" id="c2" style="left: 1270px; top: 440px;"><span class="dot"></span>EU GMP Annex 1 references<em>Olostep</em></div>
+  <div class="chip" id="c3" style="left: 1270px; top: 550px;"><span class="dot"></span>Ranked root causes + CAPA<em>Grok</em></div>
+  <div class="chip" id="c4" style="left: 1270px; top: 660px;"><span class="dot"></span>Traced end to end<em>Langfuse</em></div>
+</div></section>
+
+<!-- S7 step 4: human signs -->
+<section class="scene" id="s7"><div class="cam"><div class="bg"></div>
+  <div class="caption" id="s7c"><div class="step">4</div><div><h2>A human signs.</h2><p>QA reviews, signs with their name, and the audit chain is sealed.</p></div></div>
+  <div class="win" id="s7w" style="left: 96px; top: 250px; width: 1240px; height: 790px;"><div class="bar"><i></i><i></i><i></i><span>QA sign-off</span></div><img src="assets/dash_report.png" alt=""></div>
+  <div class="stamp" id="s7s" style="left: 1420px; top: 400px;">APPROVED</div>
+  <div class="chip" id="s7h" style="left: 1400px; top: 600px;"><span class="dot"></span>SHA-256 audit chain<em>valid</em></div>
+</div></section>
+
+<!-- S8 suite view -->
+<section class="scene" id="s8"><div class="cam"><div class="bg"></div>
+  <div class="caption" id="s8c" style="width: 1700px;"><div class="step">✓</div><div><h2>The whole suite, live, for QA.</h2><p>Room map, 3D view and trends update the moment the operator speaks.</p></div></div>
+  <div class="win" id="s8a" style="left: 96px; top: 270px; width: 860px;"><div class="bar"><i></i><i></i><i></i><span>3D view</span></div><img src="assets/dash_3d.png" alt=""></div>
+  <div class="win" id="s8b" style="left: 1000px; top: 420px; width: 824px;"><div class="bar"><i></i><i></i><i></i><span>trend · needle zone</span></div><img src="assets/dash_chart.png" alt=""></div>
+</div></section>
+
+<!-- S9 end card -->
+<section class="scene" id="s9"><div class="cam"><div class="bg"></div>
+  <div class="center">
+    <img class="logo" id="s9l" src="assets/sterivox-mark.svg" alt="">
+    <div class="mid" id="s9a"><span class="hl"><span class="mark"></span>Code decides.</span> <span class="hl"><span class="mark"></span>Grok writes.</span> <span class="hl"><span class="mark"></span>A human signs.</span></div>
+    <div class="small" id="s9b">Built at the Grok Build Hackathon, Vienna</div>
+    <div class="sponsors" id="s9s"><span>Mazed Percept-1</span><span>Grok · Grok Bot</span><span>LiveKit</span><span>Supabase</span><span>Daytona</span><span>Olostep</span><span>Langfuse</span><span>Cursor</span></div>
+  </div>
+</div></section>
+
+<div class="progress" id="prog"></div>
+
+<script src="lib/gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+window.CUES = [];
+const cue = (t, s, db = 0) => window.CUES.push({ t, s, db });
+const $ = (q) => document.querySelector(q);
+
+// scene timings (seconds)
+const S = { s1: [0, 6], s2: [6, 13], s3: [13, 18], s4: [18, 30], s5: [30, 40], s6: [40, 51], s7: [51, 59], s8: [59, 65], s9: [65, 73] };
+window.DURATION = 73;
+
+// every scene: show/hide, slow camera push, moving light
+for (const [id, [a, b]] of Object.entries(S)) {
+  const el = $('#' + id);
+  tl.set(el, { visibility: 'visible', zIndex: 1 }, a);
+  tl.fromTo(el.querySelector('.cam'), { scale: 1 }, { scale: 1.04, duration: b - a, ease: 'none' }, a);
+  tl.fromTo(el.querySelector('.bg'), { '--gx': '25%', '--gy': '30%' }, { '--gx': '70%', '--gy': '65%', duration: b - a, ease: 'sine.inOut' }, a);
+  if (a > 0) {
+    tl.fromTo(el, { clipPath: 'inset(100% 0 0 0 round 0px)' }, { clipPath: 'inset(0% 0 0 0 round 0px)', duration: .6, ease: 'expo.inOut' }, a - .3);
+    cue(a - .3, 'whoosh', -10);
+  }
+  tl.set(el, { visibility: 'hidden', zIndex: 0 }, b + .35);
+}
+
+const words = (sel, t, st = .06) => tl.from(sel + ' .w', { y: 40, autoAlpha: 0, filter: 'blur(8px)', duration: .6, stagger: st, ease: 'power3.out' }, t);
+const rise = (sel, t, d = .6) => tl.from(sel, { y: 36, autoAlpha: 0, filter: 'blur(6px)', duration: d, ease: 'expo.out' }, t);
+const pop = (sel, t) => { tl.from(sel, { scale: .6, autoAlpha: 0, duration: .55, ease: 'back.out(3)' }, t); cue(t, 'pop', -8); };
+const mark = (sel, t) => tl.to(sel + ' .mark', { scaleX: 1, duration: .5, stagger: .35, ease: 'power2.out' }, t);
+const float = (sel, t, d) => tl.to(sel, { y: '-=8', duration: d / 2, yoyo: true, repeat: 1, ease: 'sine.inOut' }, t);
+
+// S1
+words('#s1a', .3); words('#s1b', 1.8, .08); rise('#s1c', 3.6);
+// S2
+rise('#s2a', 6.4);
+const n = { v: 0 };
+tl.to(n, { v: 4180, duration: 1.6, ease: 'power2.out', onUpdate: () => { $('#s2n').textContent = Math.round(n.v).toLocaleString('en-US'); } }, 6.8);
+rise('#s2b', 8.3); tl.to('#s2n', { scale: 1.06, duration: .18, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 8.5);
+rise('#s2c', 9.6); mark('#s2c', 10.6);
+// S3
+tl.from('#s3l', { scale: .4, rotate: -12, autoAlpha: 0, duration: .8, ease: 'back.out(2.2)' }, 13.4); cue(13.4, 'pop', -6);
+rise('#s3a', 13.9, .8); rise('#s3b', 14.8);
+// S4
+rise('#s4c', 18.3); tl.from('#s4w', { x: -80, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 18.6);
+rise('#b1', 20.2); cue(20.2, 'pop', -12); rise('#b2', 22.6); cue(22.6, 'pop', -12); rise('#b3', 25.4); cue(25.4, 'click', -6);
+float('#s4w', 21, 8);
+// S5
+rise('#s5c', 30.3); tl.from('#s5w', { x: -80, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 30.5);
+pop('#s5p', 32); tl.to('#s5p .pill', { boxShadow: '0 0 0 22px rgba(155,28,28,0)', duration: 1.2, repeat: 4, ease: 'power1.out', startAt: { boxShadow: '0 0 0 0 rgba(155,28,28,.55)' } }, 32.4);
+rise('#s5d', 33.6); rise('#s5e', 35.2); float('#s5w', 33, 6);
+// S6
+rise('#s6c', 40.3); tl.from('#s6w', { y: 60, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 40.5);
+tl.to('#s6img', { y: () => -Math.max(0, $('#s6img').getBoundingClientRect().height - 746), duration: 8.5, ease: 'sine.inOut' }, 41.8);
+rise('#c1', 42.4); rise('#c2', 43.8); rise('#c3', 45.2); rise('#c4', 46.6);
+// S7
+rise('#s7c', 51.3); tl.from('#s7w', { x: -80, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 51.5);
+tl.fromTo('#s7s', { scale: 2.2, autoAlpha: 0, rotation: -16 }, { scale: 1, autoAlpha: 1, rotation: -6, duration: .35, ease: 'power4.in' }, 53.2);
+tl.to('#s7 .cam', { x: 6, duration: .05, yoyo: true, repeat: 5 }, 53.55); cue(53.4, 'stamp', -2);
+rise('#s7h', 54.8);
+// S8
+rise('#s8c', 59.3); tl.from('#s8a', { y: 60, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 59.6); tl.from('#s8b', { y: 60, autoAlpha: 0, duration: .9, ease: 'expo.out' }, 60.1);
+float('#s8a', 60.5, 4); float('#s8b', 61, 4);
+// S9
+tl.from('#s9l', { scale: .4, autoAlpha: 0, duration: .8, ease: 'back.out(2.2)' }, 65.4); cue(65.4, 'pop', -6);
+rise('#s9a', 66); mark('#s9a', 66.8); rise('#s9b', 68.4);
+tl.from('#s9s span', { y: 24, autoAlpha: 0, duration: .5, stagger: .1, ease: 'power3.out' }, 69);
+tl.to('#s9 .cam', { autoAlpha: 0, duration: .8 }, 72.2);
+// progress bar
+tl.fromTo('#prog', { width: 0 }, { width: '100%', duration: 73, ease: 'none' }, 0);
+
+window.seek = (t) => { tl.seek(t, false); };
+tl.seek(0, false);
+</script>
+</body>
+</html>
