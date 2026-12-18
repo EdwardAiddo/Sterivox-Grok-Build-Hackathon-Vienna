@@ -35,7 +35,7 @@ flowchart LR
 
 | Part | Folder | What it is |
 | --- | --- | --- |
-| Voice + camera agent | `agent/` | Python, LiveKit Agents + `livekit-plugins-mazed` (Percept-1). Tools: `log_reading`, `add_operator_statement`, `log_intervention`. |
+| Voice + camera agent | `agent/` | Python, LiveKit Agents + `livekit-plugins-mazed` (Percept-1). Tools: `log_reading`, `add_operator_statement`, `log_intervention`, `lookup_sop` (answers from the local SOPs in `agent/sops/`). |
 | MCP server | `mcp-server/` | Node, streamable HTTP. Tools: `get_deviation`, `get_recent_events`, `run_analysis`, `find_regulatory_refs`, `save_report`, `verify_audit_chain`. |
 | Grok Bot skill | `grokbot/` | The investigation playbook Grok Bot follows (steps, report format, guardrails). |
 | QA dashboard | `dashboard/` | React + Vite + Supabase realtime: room map, event feed, trend, deviation report, QA sign-off. |
@@ -49,6 +49,7 @@ flowchart LR
 - **Supabase**: Postgres for readings, limits, deviations, events and the audit chain, plus realtime for the dashboard.
 - **Daytona**: an isolated sandbox for the excursion statistics (baseline mean/std, excursion factor, z-score, trend).
 - **Olostep**: web answers with sources, used for EU GMP Annex 1 references.
+- **Langfuse**: one trace per LiveKit session with a span for every agent tool call, so each excursion is traceable end to end.
 - **Cursor**: parallel coding agents built the dashboard, operator UI and agent tuning.
 - **LiveKit Cloud**: real-time media transport for the agent.
 
@@ -75,7 +76,8 @@ cd agent; py -m venv .venv; .venv\Scripts\Activate.ps1; pip install -r requireme
 # 3. QA dashboard (port 5173)
 cd dashboard; npm install; npm run dev
 
-# 4. Operator UI: see operator-ui/README.md
+# 4. Operator tablet UI (port 5174, reads LiveKit keys from the root .env)
+cd operator-ui; npm install; npm run dev
 ```
 
 Grok Bot: paste `grokbot/skill_deviation_investigation.md` as the skill, connect the MCP URL above, and set the webhook URL and key in `.env`.
