@@ -48,14 +48,16 @@ export default function SuiteScene({
   const extras = zones.filter((zone) => !known.has(zone.id))
 
   return (
-    <Canvas camera={{ position: [6.4, 5.0, 6.8], fov: 30 }} dpr={[1, 1.5]}>
-      <color attach="background" args={['#1a2e28']} />
-      <ambientLight intensity={0.72} />
+    <Canvas camera={{ position: [9.2, 7.6, 9.8], fov: 30 }} dpr={[1, 1.5]}>
+      <color attach="background" args={['#203832']} />
+      <hemisphereLight args={['#eef7f4', '#1a2e28', 0.55]} />
+      <ambientLight intensity={0.5} />
       <directionalLight position={[5, 8, 4]} intensity={1.25} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0.45]} receiveShadow>
         <planeGeometry args={[10.5, 6.4]} />
-        <meshStandardMaterial color="#13241f" />
+        <meshStandardMaterial color="#2a443d" roughness={0.95} />
       </mesh>
+      <gridHelper args={[10.5, 21, '#3f5f56', '#33504a']} position={[0, 0.005, 0.45]} />
       {zones.filter((zone) => known.has(zone.id)).map((zone) => (
         <ZoneBox
           key={zone.id}
@@ -79,15 +81,14 @@ export default function SuiteScene({
         />
       ))}
       <OrbitControls
-        autoRotate={!reduceMotion}
-        autoRotateSpeed={0.45}
+        autoRotate={false}
         enablePan={false}
         enableDamping
         dampingFactor={0.08}
         minPolarAngle={0.55}
         maxPolarAngle={1.2}
         minDistance={6}
-        maxDistance={16}
+        maxDistance={20}
         target={[0, 0.25, 0.4]}
       />
     </Canvas>
@@ -149,7 +150,7 @@ function ZoneBox({
         emissive={status === 'ACTION' ? '#9b1c1c' : '#000000'}
         emissiveIntensity={status === 'ACTION' ? 0.35 : 0}
       />
-      <Html position={[labelShift(zone.id), layout.size[1] / 2 + 0.42, 0]} center distanceFactor={9} zIndexRange={[8, 0]}>
+      <Html position={[labelShift(zone.id), layout.size[1] / 2 + 0.42, 0]} center distanceFactor={8.5} zIndexRange={[8, 0]}>
         <div className="zone-float">
           {deviation ? (
             <button type="button" onClick={open}>
