@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent, type KeyboardEvent } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { formatCount, latestByZone } from '../lib/format'
 import { useViewMode } from '../lib/view-mode'
 import type { Deviation, Limit, Reading, ReadingStatus, Zone } from '../lib/types'
@@ -8,6 +8,9 @@ import { EmptyLine } from './StatePlate'
 import { gsap, useGSAP } from './gsap'
 import { StatusPill } from './StatusPill'
 import { Tooltip } from './ui/tooltip'
+
+const SuiteScene = lazy(() => import('./SuiteScene'))
+const VIEW_KEY = 'sterivox-3d'
 
 const PLACED = ['PREP-C', 'FILL-ROOM', 'FL-02-needle', 'FL-02-stopper', 'CORRIDOR-D', 'AIRLOCK-B'] as const
 
@@ -34,7 +37,39 @@ export function RoomMap({
   onOpen: (id: string) => void
 }) {
   const { guided } = useViewMode()
+  const [solid, setSolid] = useState(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'on'
+    } catch {
+      return false
+    }
+  })
+  const [broken, setBroken] = useState<string | null>(null)
+  const [reduceMotion, setReduceMotion] = useState(false)
   const latest = latestByZone(readings)
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const apply = () => setReduceMotion(media.matches)
+    apply()
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [])
+
+  function remember(on: boolean) {
+    try {
+      localStorage.setItem(VIEW_KEY, on ? 'on' : 'off')
+    } catch {
+      /* the toggle still applies for this visit */
+    }
+  }
+
+  function toggleSolid() {
+    const next = !(solid && !broken)
+    setBroken(null)
+    setSolid(next)
+    remember(next)
+  }
   const byId = new Map(zones.map((zone) => [zone.id, zone]))
   const placed = new Set<string>(PLACED)
   const extras = zones.filter((zone) => !placed.has(zone.id))
@@ -47,12 +82,34 @@ export function RoomMap({
           <h2 id="floor-title">{guided ? 'Air cleanliness check' : 'Fill Suite 2'}</h2>
           {guided ? <p className="map-place">Fill Suite 2</p> : null}
         </div>
+        <div className="map-tools">
+          <button type="button" className="view-toggle" aria-pressed={solid && broken === null} onClick={toggleSolid}>
+            3D view
+          </button>
         <p className="legend">
           <StatusPill status="OK" />
           <StatusPill status="ALERT" />
           <StatusPill status="ACTION" />
         </p>
+        </div>
       </header>
+      {broken ? <EmptyLine>The 3D view did not start. The floor plan is still here.</EmptyLine> : null}
+      {solid && broken === null ? (
+        <SceneBoundary onFail={() => { setBroken('failed'); setSolid(false); remember(false) }}>
+          <Suspense fallback={<p className="map-place">Opening the 3D view.</p>}>
+            <div className="suite-stage">
+              <SuiteScene
+                zones={zones}
+                readings={readings}
+                deviations={deviations}
+                onOpen={onOpen}
+                reduceMotion={reduceMotion}
+              />
+            </div>
+          </Suspense>
+        </SceneBoundary>
+      ) : null}
+      {!solid || broken !== null ? (<>
       {zones.length === 0 ? <EmptyLine>Each room appears when the suite can be read.</EmptyLine> : null}
       {!hasFloor && zones.length > 0 ? (
         <div className="extra-zones">
@@ -139,8 +196,26 @@ export function RoomMap({
           ) : null}
         </>
       ) : null}
+      </>) : null}
     </section>
   )
+}
+
+class SceneBoundary extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true }
+  }
+
+  componentDidCatch(): void {
+    this.props.onFail()
+  }
+
+  render() {
+    if (this.state.failed) return null
+    return this.props.children
+  }
 }
 
 function roomTitle(zone: Zone, guided: boolean): string {
@@ -186,7 +261,7 @@ function ZoneTile({
   if (!zone) return null
   const limit = limits.find((item) => item.grade === zone.grade)
   const cap = limit?.action_0_5um
-  const limitText = cap == null ? (guided ? 'no particle limit' : 'no count limit') : guided ? `limit ${formatCount(cap)}` : `action ${formatCount(cap)}`
+  const limitText = cap == null ? (guided ? 'no particle limit' : 'no count limit') : guided ? `max ${formatCount(cap)}` : `action ${formatCount(cap)}`
   const title = roomTitle(zone, guided)
   const classNames = `room status-${status === 'waiting' ? 'unknown' : status.toLowerCase()} ${className}`
 

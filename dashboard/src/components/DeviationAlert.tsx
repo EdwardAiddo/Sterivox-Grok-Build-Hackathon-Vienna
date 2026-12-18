@@ -10,11 +10,13 @@ export function DeviationAlert({
   zones,
   readings,
   limits,
+  ready,
 }: {
   deviations: Deviation[]
   zones: Zone[]
   readings: Reading[]
   limits: Limit[]
+  ready: boolean
 }) {
   const seen = useRef<Set<string> | null>(null)
   const wash = useRef<HTMLDivElement>(null)
@@ -36,6 +38,7 @@ export function DeviationAlert({
   }, [zones, deviations, readings, limits, mode])
 
   useEffect(() => {
+    if (!ready) return
     const current = deviationsRef.current
     const ids = current.map((item) => item.id)
     if (seen.current === null) {
@@ -65,7 +68,7 @@ export function DeviationAlert({
       gsap.fromTo(plate, { autoAlpha: 0.16 }, { autoAlpha: 0, duration: 0.9, ease: 'power2.out' })
     })
     return () => mm.revert()
-  }, [key])
+  }, [key, ready])
 
   return <div ref={wash} className="flash-wash" aria-hidden="true" />
 }

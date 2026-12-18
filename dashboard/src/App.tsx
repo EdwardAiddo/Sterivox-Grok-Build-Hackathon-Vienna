@@ -154,7 +154,13 @@ export default function App() {
         {screen === 'readings' && showData(data) ? <ReadingsTable readings={data.readings} zones={data.zones} /> : null}
         {screen === 'limits' && showData(data) ? <LimitsTable limits={data.limits} /> : null}
       </main>
-      <DeviationAlert deviations={data.deviations} zones={data.zones} readings={data.readings} limits={data.limits} />
+      <DeviationAlert
+        deviations={data.deviations}
+        zones={data.zones}
+        readings={data.readings}
+        limits={data.limits}
+        ready={!data.loading}
+      />
       {callOpen ? <CleanroomCall roomName={data.callRoom?.room_name ?? null} onClose={() => setCallOpen(false)} /> : null}
       <footer className="footer">Code decides, Grok writes, a human signs.</footer>
     </div>
