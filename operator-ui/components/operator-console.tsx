@@ -20,6 +20,8 @@ import {
   RoomEvent,
   Track,
   createLocalVideoTrack,
+  LocalAudioTrack,
+  type AudioCaptureOptions,
   type LocalVideoTrack,
 } from 'livekit-client';
 import { TokenSource } from 'livekit-client';
@@ -50,6 +52,10 @@ export function OperatorConsole() {
   const [pending, setPending] = useState<'start' | 'end' | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [noiseFilter, setNoiseFilter] = useState<'on' | 'off' | 'unsupported'>('on');
+  const [holdToTalk, setHoldToTalk] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const krispRef = useRef<{ setEnabled: (on: boolean) => Promise<boolean | undefined> } | null>(null);
   const [mode, setMode] = useState<Guidance>('guided');
 
   const phase =
@@ -156,6 +162,7 @@ export function OperatorConsole() {
           setSessionError(detail);
         }
       }
+      await prepareMic();
       const track = trackRef.current;
       if (!track || track.mediaStreamTrack.readyState === 'ended') {
         setSessionError('The camera dropped. Allow the camera, then press Start session again.');
@@ -180,6 +187,100 @@ export function OperatorConsole() {
       setPending(null);
     }
   }
+
+  function micTrack(): LocalAudioTrack | undefined {
+    const pub = session.room.localParticipant.getTrackPublication(Track.Source.Microphone);
+    return pub?.track instanceof LocalAudioTrack ? pub.track : undefined;
+  }
+
+  // Noisy rooms: browser voice processing, then Krisp background-voice cancellation (LiveKit Cloud).
+  async function prepareMic() {
+    const local = session.room.localParticipant;
+    const constraints = {
+      noiseSuppression: true,
+      echoCancellation: true,
+      autoGainControl: true,
+      voiceIsolation: true,
+    } as AudioCaptureOptions;
+    let mic = micTrack();
+    if (!mic) {
+      await local.setMicrophoneEnabled(true, constraints);
+      mic = micTrack();
+    } else {
+      await mic.restartTrack(constraints).catch(() => undefined);
+    }
+    if (!mic) return;
+    try {
+      const { KrispNoiseFilter, isKrispNoiseFilterSupported } = await import('@livekit/krisp-noise-filter');
+      if (!isKrispNoiseFilterSupported()) {
+        setNoiseFilter('unsupported');
+      } else {
+        const krisp = KrispNoiseFilter({ useBVC: true });
+        await mic.setProcessor(krisp);
+        krispRef.current = krisp;
+        await krisp.setEnabled(noiseFilter !== 'off');
+      }
+    } catch (error) {
+      console.warn('noise filter not available', error instanceof Error ? error.message : error);
+      setNoiseFilter('unsupported');
+    }
+    if (holdToTalk) await mic.mute();
+  }
+
+  async function toggleNoiseFilter() {
+    const next = noiseFilter === 'on' ? 'off' : 'on';
+    setNoiseFilter(next);
+    await krispRef.current?.setEnabled(next === 'on').catch(() => undefined);
+  }
+
+  async function toggleHoldToTalk() {
+    const next = !holdToTalk;
+    setHoldToTalk(next);
+    setTalking(false);
+    const mic = micTrack();
+    if (!mic) return;
+    if (next) await mic.mute();
+    else await mic.unmute();
+  }
+
+  async function talk(on: boolean) {
+    if (!holdToTalk) return;
+    setTalking(on);
+    const mic = micTrack();
+    if (!mic) return;
+    if (on) await mic.unmute();
+    else await mic.mute();
+  }
+
+  useEffect(() => {
+    if (!holdToTalk || phase !== 'live') return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        void talk(true);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        void talk(false);
+      }
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdToTalk, phase]);
+
+  useEffect(() => {
+    if (!session.isConnected) {
+      krispRef.current = null;
+      setTalking(false);
+    }
+  }, [session.isConnected]);
 
   // Fallback for the demo: share a screen or window that shows the counter image.
   async function onShare() {
@@ -243,6 +344,20 @@ export function OperatorConsole() {
             >
               {buttonLabel}
             </button>
+            {phase === 'live' && holdToTalk ? (
+              <button
+                type="button"
+                className="talk-button"
+                aria-pressed={talking}
+                onPointerDown={() => void talk(true)}
+                onPointerUp={() => void talk(false)}
+                onPointerLeave={() => { if (talking) void talk(false); }}
+                onPointerCancel={() => void talk(false)}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                {talking ? 'Listening… release when done' : 'Hold to talk (or Space)'}
+              </button>
+            ) : null}
             {phase === 'live' ? (
               <button
                 type="button"
@@ -254,6 +369,22 @@ export function OperatorConsole() {
               </button>
             ) : null}
           </div>
+          {phase === 'live' ? (
+            <div className="mic-options" role="group" aria-label="Microphone options">
+              <button type="button" className="mic-chip" aria-pressed={holdToTalk} onClick={() => void toggleHoldToTalk()}>
+                {holdToTalk ? 'Hold to talk: on' : 'Hold to talk: off'}
+              </button>
+              <button
+                type="button"
+                className="mic-chip"
+                aria-pressed={noiseFilter === 'on'}
+                disabled={noiseFilter === 'unsupported'}
+                onClick={() => void toggleNoiseFilter()}
+              >
+                {noiseFilter === 'unsupported' ? 'Noise filter: not available' : `Noise filter: ${noiseFilter}`}
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
       <RoomAudioRenderer />

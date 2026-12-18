@@ -12,6 +12,7 @@
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@gsap/react": "^2.1.2",
     "@livekit/components-react": "^2.9.24",
+    "@livekit/krisp-noise-filter": "^0.4.6",
     "gsap": "^3.13.0",
     "livekit-client": "^2.22.2",
     "livekit-server-sdk": "^2.18.0",

@@ -484,3 +484,35 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .share-button:active,
   .mode-switch button:active { transform: none; }
 }
+
+.talk-button {
+  appearance: none;
+  flex: 1.2;
+  min-height: 104px;
+  border: 0;
+  border-radius: 16px;
+  background: #0b5c52;
+  color: #ffffff;
+  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
+  font-weight: 760;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.talk-button[aria-pressed="true"] { background: #b45309; }
+
+.mic-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.mic-chip {
+  appearance: none;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 2px solid #9fb8b1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #17312b;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mic-chip[aria-pressed="true"] { background: #e3f2ee; border-color: #0b5c52; }
+.mic-chip:disabled { opacity: 0.55; cursor: not-allowed; }
