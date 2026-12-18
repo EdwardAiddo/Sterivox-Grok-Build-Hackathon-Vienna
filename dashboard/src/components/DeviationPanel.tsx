@@ -1,5 +1,6 @@
 import { formatCount, formatTime, likelihoodWidth, normalizeCapa, normalizeCauses, splitReport } from '../lib/format'
 import type { Deviation, Limit, Reading, Zone } from '../lib/types'
+import { LimitBar } from './LimitBar'
 import { QaSignOff } from './QaSignOff'
 import { ReportMarkdown } from './ReportMarkdown'
 import { StatusMark } from './StatusMark'
@@ -22,15 +23,13 @@ export function DeviationPanel({
   const report = splitReport(deviation.report_markdown)
   const causes = normalizeCauses(deviation.root_causes)
   const capa = normalizeCapa(deviation.capa)
-  const title =
-    report.title ??
-    `${zone ? `Grade ${zone.grade} ` : ''}excursion at ${zone?.name ?? deviation.zone_id}`
+  const title = report.title ?? `${zone ? `Grade ${zone.grade} ` : ''}excursion at ${zone?.name ?? deviation.zone_id}`
 
   return (
     <div className="deviation">
       <div className="deviation-main">
         <button type="button" className="text-btn" onClick={onBack}>
-          Deviations
+          Back to deviations
         </button>
         <p className="crumb">
           {deviation.id}
@@ -38,32 +37,42 @@ export function DeviationPanel({
         </p>
         <h1>{title}</h1>
         {reading ? (
-          <p className={`reading-fact tone-${reading.status.toLowerCase()}`}>
-            <StatusMark status={reading.status} />
-            {formatTime(reading.taken_at)} · {formatCount(reading.um_0_5)} /m³ ≥ 0.5 µm · {formatCount(reading.um_5)} /m³ ≥ 5 µm · {reading.status}
-            {limit?.action_0_5um != null ? ` · action ${formatCount(limit.action_0_5um)}` : ''}
-          </p>
+          <div className="plate reading-plate">
+            <p className={`reading-fact tone-${reading.status.toLowerCase()}`}>
+              <StatusMark status={reading.status} />
+              {formatTime(reading.taken_at)} · {formatCount(reading.um_0_5)} /m³ ≥ 0.5 µm · {formatCount(reading.um_5)} /m³ ≥ 5 µm · {reading.status}
+            </p>
+            <LimitBar
+              value={reading.um_0_5}
+              alert={limit?.alert_0_5um ?? null}
+              action={limit?.action_0_5um ?? null}
+              status={reading.status}
+            />
+          </div>
         ) : null}
 
-        <article className="card statement">
+        <article className="plate statement">
           <h2>Operator statement</h2>
           {deviation.operator_statement ? (
-            <blockquote>{deviation.operator_statement}</blockquote>
+            <blockquote>
+              <p>{deviation.operator_statement}</p>
+              {reading ? <footer>{reading.operator_id}</footer> : null}
+            </blockquote>
           ) : (
             <p className="empty">No operator statement on this deviation yet.</p>
           )}
         </article>
 
         {report.body ? (
-          <ReportMarkdown markdown={report.body} />
+          <ReportMarkdown markdown={report.body} reveal={deviation.status === 'draft_ready'} />
         ) : (
-          <article className="card">
+          <article className="plate">
             <h2>Report</h2>
-            <p className="empty">No report markdown yet. It appears here when the draft is written.</p>
+            <p className="empty">No report yet. It appears here when the draft is written.</p>
           </article>
         )}
 
-        <article className="card causes">
+        <article className="plate causes">
           <h2>Root causes</h2>
           {causes.length === 0 ? (
             <p className="empty">No root causes stored on the record.</p>
@@ -87,7 +96,7 @@ export function DeviationPanel({
           )}
         </article>
 
-        <article className="card">
+        <article className="plate">
           <h2>CAPA</h2>
           {capa.length === 0 ? (
             <p className="empty">No CAPA stored on the record.</p>

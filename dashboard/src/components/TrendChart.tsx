@@ -18,8 +18,8 @@ export function TrendChart({
   const windowLabel = inWindow.length >= 2 ? 'last 2 hours' : 'latest readings on file'
 
   return (
-    <section className="card chart-card">
-      <header className="card-head">
+    <section className="plate chart-plate">
+      <header className="plate-head">
         <h2>
           {zone ? zone.name : 'Particles'} · ≥ 0.5 µm, {windowLabel}
         </h2>

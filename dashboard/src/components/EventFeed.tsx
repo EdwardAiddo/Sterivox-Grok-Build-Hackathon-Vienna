@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import { formatCount, formatTime } from '../lib/format'
 import type { Deviation, Reading, Zone } from '../lib/types'
+import { gsap, useGSAP } from './gsap'
 import { StatusMark } from './StatusMark'
 
 type FeedItem = {
@@ -23,18 +25,58 @@ export function EventFeed({
   flashId: string | null
   onOpen: (id: string) => void
 }) {
+  const listRef = useRef<HTMLOListElement>(null)
+  const known = useRef<Set<string>>(new Set())
+  const primed = useRef(false)
   const names = new Map(zones.map((zone) => [zone.id, zone.name]))
   const items = buildFeed(readings, deviations, names).slice(0, 12)
+  const itemKey = items.map((item) => item.id).join('|')
+
+  useGSAP(() => {
+    const root = listRef.current
+    if (!root) return
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-feed]')]
+    if (!primed.current) {
+      rows.forEach((row) => known.current.add(row.dataset.feed ?? ''))
+      primed.current = true
+      return
+    }
+    const unseen = rows.filter((row) => !known.current.has(row.dataset.feed ?? ''))
+    unseen.forEach((row) => known.current.add(row.dataset.feed ?? ''))
+    if (unseen.length === 0) return
+    const mm = gsap.matchMedia()
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.from(unseen, {
+        y: -14,
+        autoAlpha: 0,
+        duration: 0.42,
+        stagger: 0.05,
+        ease: 'power2.out',
+      })
+    })
+    return () => mm.revert()
+  }, { scope: listRef, dependencies: [itemKey], revertOnUpdate: true })
+
+  useGSAP(() => {
+    if (!flashId || !listRef.current) return
+    const row = listRef.current.querySelector<HTMLElement>(`[data-feed="${CSS.escape(flashId)}"]`)
+    if (!row) return
+    const mm = gsap.matchMedia()
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.fromTo(row, { backgroundColor: '#f6d5d1' }, { backgroundColor: 'rgba(246, 213, 209, 0)', duration: 1.15, ease: 'power2.out' })
+    })
+    return () => mm.revert()
+  }, { scope: listRef, dependencies: [flashId] })
 
   return (
-    <section className="card feed-card" aria-live="polite">
-      <header className="card-head">
-        <h2>Live events</h2>
+    <section className="plate feed-plate" aria-labelledby="feed-title">
+      <header className="plate-head">
+        <h2 id="feed-title">Live events</h2>
       </header>
       {items.length === 0 ? (
-        <p className="empty">Readings and deviations will show up here as they are written.</p>
+        <p className="empty">Readings and deviations show up here as they are written.</p>
       ) : (
-        <ol className="feed">
+        <ol className="feed" ref={listRef} aria-live="polite">
           {items.map((item) => {
             const content = (
               <>
@@ -48,7 +90,7 @@ export function EventFeed({
               </>
             )
             return (
-              <li key={item.id} className={flashId === item.id ? 'flash' : undefined}>
+              <li key={item.id} data-feed={item.id}>
                 {item.deviationId ? (
                   <button type="button" className="feed-row" onClick={() => onOpen(item.deviationId!)}>
                     {content}

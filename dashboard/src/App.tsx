@@ -1,16 +1,34 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Clock } from './components/Clock'
+import { DeviationAlert } from './components/DeviationAlert'
 import { DeviationPanel } from './components/DeviationPanel'
 import { EventFeed } from './components/EventFeed'
 import { RlsNotice } from './components/RlsNotice'
 import { RoomMap } from './components/RoomMap'
 import { StatusMark } from './components/StatusMark'
 import { TrendChart } from './components/TrendChart'
+import { Badge } from './components/ui/badge'
+import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs'
+import { Tooltip } from './components/ui/tooltip'
 import { useDashboard } from './hooks/useDashboard'
+import type { LiveState } from './hooks/useDashboard'
 import { formatCount, formatDuration, formatTime, latestByZone } from './lib/format'
-import type { Deviation, Reading, Zone } from './lib/types'
+import type { Deviation, Limit, Reading, Zone } from './lib/types'
 import './index.css'
 
 type Screen = 'live' | 'deviations' | 'readings' | 'limits'
+
+const LIVE_LABEL: Record<LiveState, string> = {
+  live: 'Realtime connected',
+  connecting: 'Connecting',
+  offline: 'Polling',
+}
+
+const LIVE_TIP: Record<LiveState, string> = {
+  live: 'The channel is subscribed. Readings and deviations arrive as they are written.',
+  connecting: 'Opening the realtime channel.',
+  offline: 'The channel is down. The suite refreshes on a short poll.',
+}
 
 export default function App() {
   const data = useDashboard()
@@ -34,34 +52,42 @@ export default function App() {
 
   return (
     <div className="app">
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
       <header className="topbar">
         <p className="brand">Sterivox</p>
-        <nav className="nav" aria-label="Primary">
-          {(['live', 'deviations', 'readings', 'limits'] as Screen[]).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-current={screen === item ? 'page' : undefined}
-              onClick={() => go(item === 'live' ? '/live' : `/${item}`)}
-            >
-              {item === 'live' ? 'Live' : item[0].toUpperCase() + item.slice(1)}
-            </button>
-          ))}
-        </nav>
-        <div className="spacer">
-          <p className={`live-state ${data.live}`}>
-            <span className="pulse" />
-            {data.live === 'live' ? 'Live' : data.live === 'connecting' ? 'Connecting' : 'Polling'}
-          </p>
-          <p className="chip">Fill Suite 2 · demo data</p>
-          <p className="chip strong">QA manager</p>
+        <Tabs value={screen} onValueChange={(value) => go(value === 'live' ? '/live' : `/${value}`)}>
+          <TabsList className="nav" aria-label="Primary">
+            <TabsTrigger className="nav-tab" value="live">
+              Live
+            </TabsTrigger>
+            <TabsTrigger className="nav-tab" value="deviations">
+              Deviations
+            </TabsTrigger>
+            <TabsTrigger className="nav-tab" value="readings">
+              Readings
+            </TabsTrigger>
+            <TabsTrigger className="nav-tab" value="limits">
+              Limits
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="top-meta">
+          <Tooltip label={LIVE_TIP[data.live]}>
+            <span className={`live-state ${data.live}`} tabIndex={0}>
+              <span className="pulse" aria-hidden="true" />
+              {LIVE_LABEL[data.live]}
+            </span>
+          </Tooltip>
+          <Clock />
         </div>
       </header>
 
-      <main className="page">
+      <main id="content" className="page">
         {data.error && data.rlsBlocked ? <RlsNotice detail={data.error} /> : null}
         {data.error && !data.rlsBlocked ? (
-          <section className="card">
+          <section className="plate">
             <h2>Cannot reach Supabase</h2>
             <p>{data.error}</p>
           </section>
@@ -69,7 +95,16 @@ export default function App() {
         {!data.error && data.emptySuspectedRls ? (
           <RlsNotice detail="Zones came back empty. With row level security on and no select policy, the anon key receives an empty set rather than an error." />
         ) : null}
-        {data.loading && !data.error ? <p className="loading">Loading Fill Suite 2…</p> : null}
+        {data.loading && !data.error ? (
+          <div className="loading-plate" aria-busy="true" aria-live="polite">
+            <p>Loading Fill Suite 2</p>
+            <div className="loading-bars" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          </div>
+        ) : null}
 
         {screen === 'live' && !data.loading ? (
           <LiveScreen
@@ -100,7 +135,7 @@ export default function App() {
         ) : null}
 
         {screen === 'deviations' && !data.loading && route.deviationId && !selected && !data.error ? (
-          <section className="card">
+          <section className="plate">
             <h1>Deviation not on file</h1>
             <p className="empty">{route.deviationId} is not in the current list.</p>
             <button type="button" className="btn ghost" onClick={() => go('/deviations')}>
@@ -109,11 +144,10 @@ export default function App() {
           </section>
         ) : null}
 
-        {screen === 'readings' && !data.loading ? (
-          <ReadingsTable readings={data.readings} zones={data.zones} />
-        ) : null}
+        {screen === 'readings' && !data.loading ? <ReadingsTable readings={data.readings} zones={data.zones} /> : null}
         {screen === 'limits' && !data.loading ? <LimitsTable limits={data.limits} /> : null}
       </main>
+      <DeviationAlert deviations={data.deviations} zones={data.zones} />
       <footer className="footer">Code decides, Grok writes, a human signs.</footer>
     </div>
   )
@@ -132,7 +166,7 @@ function LiveScreen({
   zones: Zone[]
   readings: Reading[]
   deviations: Deviation[]
-  limits: import('./lib/types').Limit[]
+  limits: Limit[]
   flashId: string | null
   banner: Banner | null
   chartZone: Zone | undefined
@@ -152,7 +186,7 @@ function LiveScreen({
   const chartLimit = limits.find((limit) => limit.grade === chartZone?.grade)
 
   return (
-    <>
+    <div className="board">
       {banner ? (
         <div className={`banner tone-${banner.tone}`}>
           <StatusMark status={banner.tone === 'alert' ? 'ALERT' : 'ACTION'} />
@@ -162,42 +196,43 @@ function LiveScreen({
           </button>
         </div>
       ) : null}
-      <section className="metrics">
-        <article className="card metric">
-          <p className="label">Readings today</p>
+      <div className="live-split">
+        <RoomMap zones={zones} readings={readings} limits={limits} />
+        <EventFeed readings={readings} deviations={deviations} zones={zones} flashId={flashId} onOpen={onOpen} />
+      </div>
+      <section className="readout" aria-label="Suite readout">
+        <article>
           <p className="value">{formatCount(today.length)}</p>
+          <p className="label">Readings today</p>
           <p className="sub">{voicePct}% logged by voice</p>
         </article>
-        <article className="card metric">
-          <p className="label">Zones within limits</p>
+        <article>
           <p className="value">
-            {within} <span>of {zones.length}</span>
+            {within}
+            <span> of {zones.length}</span>
           </p>
+          <p className="label">Zones within limits</p>
           <p className="sub">
             {alerts} alert · {actions} action
           </p>
         </article>
-        <article className="card metric">
-          <p className="label">Open deviations</p>
+        <article>
           <p className={`value ${open.length > 0 ? 'bad' : ''}`}>{open.length}</p>
-          <p className="sub">{open.some((item) => item.status === 'draft_ready') ? 'awaiting QA signature' : 'none waiting on QA'}</p>
+          <p className="label">Open deviations</p>
+          <p className="sub">{open.some((item) => item.status === 'draft_ready') ? 'Awaiting QA signature' : 'None waiting on QA'}</p>
         </article>
-        <article className="card metric">
-          <p className="label">Reading → draft report</p>
+        <article>
           <p className="value">{draftLag ?? '—'}</p>
-          <p className="sub">from the reading that opened it</p>
+          <p className="label">Reading to draft</p>
+          <p className="sub">From the reading that opened it</p>
         </article>
       </section>
-      <div className="live-grid">
-        <RoomMap zones={zones} readings={readings} limits={limits} />
-        <EventFeed readings={readings} deviations={deviations} zones={zones} flashId={flashId} onOpen={onOpen} />
-      </div>
       <TrendChart
         zone={chartZone}
         readings={readings.filter((reading) => reading.zone_id === chartZone?.id)}
         limit={chartLimit}
       />
-    </>
+    </div>
   )
 }
 
@@ -214,7 +249,7 @@ function DeviationList({
 }) {
   const names = new Map(zones.map((zone) => [zone.id, zone.name]))
   return (
-    <section className="card">
+    <section className="plate">
       <h1>Deviations</h1>
       {deviations.length === 0 ? (
         <p className="empty">No deviations yet. An action reading from the line opens one here.</p>
@@ -225,10 +260,10 @@ function DeviationList({
             return (
               <li key={deviation.id}>
                 <button type="button" onClick={() => onOpen(deviation.id)}>
-                  <span className={`badge status-${deviation.status}`}>{deviation.status.replace('_', ' ')}</span>
+                  <Badge tone={deviation.status}>{deviation.status.replace('_', ' ')}</Badge>
                   <strong>{deviation.id}</strong>
                   <span>{names.get(deviation.zone_id) ?? deviation.zone_id}</span>
-                  <span>{reading ? `${reading.status} · ${formatCount(reading.um_0_5)} /m³` : 'no linked reading'}</span>
+                  <span>{reading ? `${reading.status} · ${formatCount(reading.um_0_5)} /m³` : 'No linked reading'}</span>
                 </button>
               </li>
             )
@@ -242,7 +277,7 @@ function DeviationList({
 function ReadingsTable({ readings, zones }: { readings: Reading[]; zones: Zone[] }) {
   const names = new Map(zones.map((zone) => [zone.id, zone.name]))
   return (
-    <section className="card">
+    <section className="plate">
       <h1>Readings</h1>
       <div className="table-wrap">
         <table>
@@ -278,9 +313,9 @@ function ReadingsTable({ readings, zones }: { readings: Reading[]; zones: Zone[]
   )
 }
 
-function LimitsTable({ limits }: { limits: import('./lib/types').Limit[] }) {
+function LimitsTable({ limits }: { limits: Limit[] }) {
   return (
-    <section className="card">
+    <section className="plate">
       <h1>Limits</h1>
       <p className="hint">EU GMP Annex 1 (2022), in operation. Alert limits are the site early warning.</p>
       <div className="table-wrap">

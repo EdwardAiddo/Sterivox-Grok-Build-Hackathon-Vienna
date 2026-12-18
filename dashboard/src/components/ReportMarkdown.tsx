@@ -1,14 +1,34 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { gsap, useGSAP } from './gsap'
 
 type Section = { heading: string | null; lines: string[] }
 
-export function ReportMarkdown({ markdown }: { markdown: string }) {
+export function ReportMarkdown({ markdown, reveal }: { markdown: string; reveal: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
   const sections = splitSections(markdown)
+
+  useGSAP(() => {
+    if (!reveal || !ref.current) return
+    const nodes = ref.current.querySelectorAll('.report-section')
+    if (nodes.length === 0) return
+    const mm = gsap.matchMedia()
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.from(nodes, {
+        autoAlpha: 0,
+        y: 18,
+        duration: 0.5,
+        stagger: 0.08,
+        ease: 'power2.out',
+      })
+    })
+    return () => mm.revert()
+  }, { scope: ref, dependencies: [reveal, markdown] })
+
   if (sections.length === 0) return null
   return (
-    <div className="report">
+    <div className="report" ref={ref}>
       {sections.map((section, index) => (
-        <article className="card prose" key={`${section.heading ?? 'body'}-${index}`}>
+        <article className="plate prose report-section" key={`${section.heading ?? 'body'}-${index}`}>
           {section.heading ? <h2>{section.heading}</h2> : null}
           {renderBlocks(section.lines)}
         </article>
