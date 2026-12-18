@@ -28,3 +28,10 @@ python promo/mix.py   (music + SFX -> promo/out/sterivox_promo.mp4)
 `ffmpeg -i sterivox_promo.webm -i music.mp3 -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -shortest sterivox_promo.mp4`
 
 No audio yet (silent, readable without sound). Fonts: Instrument Sans, JetBrains Mono (OFL). GSAP standard license.
+
+## Live demo cut (2:07)
+
+Raw screen recordings go in `promo/live/` (not committed). `node promo/overlays.cjs` renders the caption overlays,
+then `python promo/edit_live.py` cuts: promo intro (0:00) → start, muted (0:18) → reading, zoomed on the camera (0:31)
+→ ACTION (0:47) → operator statement (1:01) → Grok draft (1:19) → sign-off (1:45) → end card (1:59).
+Music "Parallel Universe" (CC0) ducked under the voice; whoosh, pop, alert and stamp synthesised; -14 LUFS.
