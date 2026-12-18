@@ -1,0 +1,15 @@
+{
+  "name": "sterivox",
+  "private": true,
+  "description": "Sterivox launcher. Each service keeps its own folder, dependencies and process.",
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:dry": "node scripts/dev.mjs --dry-run",
+    "preflight": "agent\\.venv\\Scripts\\python.exe scripts/preflight.py",
+    "e2e": "agent\\.venv\\Scripts\\python.exe scripts/e2e_backend.py",
+    "reset-demo": "agent\\.venv\\Scripts\\python.exe scripts/reset_demo.py --yes",
+    "reset-demo:dry": "agent\\.venv\\Scripts\\python.exe scripts/reset_demo.py"
+  }
+}

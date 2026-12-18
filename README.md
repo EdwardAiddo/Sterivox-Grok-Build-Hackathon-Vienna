@@ -61,6 +61,23 @@ flowchart LR
 - **Audit trail.** `audit_log.hash = sha256(prev_hash + canonical JSON payload)`, checked with `verify_audit_chain`.
 - **Secrets** live only in the git-ignored repo-root `.env`. Logs redact keys.
 
+## Run everything (one command)
+
+Each service keeps its own folder, dependencies and process, as separate repos would in production. The root launcher only starts them side by side with coloured prefixes:
+
+```powershell
+npm run setup        # once: npm install in mcp-server, dashboard, operator-ui + agent venv and pip install
+npm run preflight    # env, Supabase, MCP, dashboard, LiveKit (read-only, 5 s)
+npm run dev          # mcp (8787) + ngrok tunnel + agent + dashboard (5173) + operator UI (5174) + QA token server (8790)
+```
+
+- A service whose port is already in use is skipped with a message, so `npm run dev` is safe to run again.
+- `npm run dev -- --dry-run` shows the plan; `--only=mcp,agent` starts a subset; `--no-tunnel` skips ngrok.
+- Set `NGROK_DOMAIN` in `.env` to keep a static ngrok URL; the launcher prints the public MCP URL to paste into Grok Bot.
+- Ctrl+C stops only what the launcher started.
+- `npm run reset-demo` clears today's test data and seeds an OK baseline; `npm run e2e` runs the voice-free end-to-end test.
+- The QA video call needs the `call_rooms` table: run `supabase/call_rooms.sql` once in the Supabase SQL editor.
+
 ## Run it
 
 All parts read the repo-root `.env` (git-ignored): `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `MAZED_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GROKBOT_WEBHOOK_URL`, `GROKBOT_WEBHOOK_KEY`, `DAYTONA_API_KEY`, `OLOSTEP_API_KEY`. The dashboard uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
