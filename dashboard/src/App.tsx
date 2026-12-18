@@ -51,7 +51,13 @@ export default function App() {
         Skip to content
       </a>
       <header className="topbar">
-        <p className="brand"><img className="brand-mark" src="/sterivox-mark.svg" alt="" width={30} height={30} />Sterivox</p>
+        <p className="brand">
+          <span className="brand-slot">
+            {/* SVG logo is added later at public/sterivox-mark.svg */}
+            <img className="brand-mark" src="/sterivox-mark.svg" alt="" width={36} height={36} />
+          </span>
+          Sterivox
+        </p>
         <Tabs value={screen} onValueChange={(value) => go(value === 'live' ? '/live' : `/${value}`)}>
           <TabsList className="nav" aria-label="Primary">
             <TabsTrigger className="nav-tab" value="live">
@@ -81,6 +87,7 @@ export default function App() {
       </header>
 
       <main id="content" className="page">
+        {guided ? <NowStrip deviations={data.deviations} /> : null}
         {guided ? <GlossaryRow /> : null}
         {data.error && data.rlsBlocked ? <RlsNotice detail={data.error} /> : null}
         {data.error && !data.rlsBlocked ? (
@@ -201,7 +208,6 @@ function LiveScreen({
   const draftLag = draftLatency(deviations, readings)
   const chartLimit = limits.find((limit) => limit.grade === chartZone?.grade)
   const { guided } = useViewMode()
-  const featured = banner ? deviations.find((item) => item.id === banner.id) : undefined
 
   return (
     <div className="board">
@@ -224,7 +230,6 @@ function LiveScreen({
           </div>
         </div>
       ) : null}
-      {guided && featured ? <NowStrip deviation={featured} /> : null}
       <div className="live-split">
         <RoomMap zones={zones} readings={readings} limits={limits} deviations={deviations} onOpen={onOpen} />
         <EventFeed readings={readings} deviations={deviations} zones={zones} limits={limits} flashId={flashId} onOpen={onOpen} />

@@ -4,7 +4,6 @@ import type { Deviation, Limit, Reading, Zone } from '../lib/types'
 import { deviationHeadline } from '../lib/voice'
 import { GlossaryChip } from './GlossaryChip'
 import { LimitBar } from './LimitBar'
-import { NowStrip } from './NowStrip'
 import { QaSignOff } from './QaSignOff'
 import { ReportMarkdown } from './ReportMarkdown'
 import { EmptyLine } from './StatePlate'
@@ -47,7 +46,6 @@ export function DeviationPanel({
         )}
         <h1>{headline}</h1>
         {guided ? null : report.title ? <p className="crumb">{report.title}</p> : null}
-        {guided ? <NowStrip deviation={deviation} /> : null}
         {onJoin ? (
           <button type="button" className="join-call join-call-block" onClick={onJoin}>
             Join cleanroom call

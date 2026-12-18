@@ -1,26 +1,20 @@
 import { Canvas, useFrame } from '@react-three/fiber'
-import { Html, OrbitControls } from '@react-three/drei'
+import { Edges, Html, OrbitControls } from '@react-three/drei'
 import { useRef } from 'react'
-import type { Mesh, MeshStandardMaterial } from 'three'
+import type { Mesh } from 'three'
 import { latestByZone } from '../lib/format'
 import type { Deviation, Reading, ReadingStatus, Zone } from '../lib/types'
 import { openDeviation, zoneShortName } from '../lib/voice'
 
 type Vec3 = [number, number, number]
 
-const LAYOUT: Record<string, { position: Vec3; size: Vec3 }> = {
-  'PREP-C': { position: [-3.35, 0.45, -0.15], size: [1.7, 0.9, 1.7] },
-  'FILL-ROOM': { position: [0.05, 0.62, -0.55], size: [2.7, 1.24, 1.45] },
-  'FL-02-needle': { position: [-0.58, 0.28, 0.85], size: [1.15, 0.56, 1.05] },
-  'FL-02-stopper': { position: [0.72, 0.28, 0.85], size: [1.15, 0.56, 1.05] },
-  'AIRLOCK-B': { position: [2.45, 0.42, 0.15], size: [1.05, 0.84, 1.7] },
-  'CORRIDOR-D': { position: [-3.35, 0.28, 1.6], size: [1.7, 0.56, 1.25] },
-}
-
-function labelShift(id: string): number {
-  if (id === 'FL-02-needle') return -0.72
-  if (id === 'FL-02-stopper') return 0.72
-  return 0
+const LAYOUT: Record<string, { position: Vec3; size: Vec3; label: Vec3 }> = {
+  'PREP-C': { position: [-3.2, 0.42, -0.2], size: [1.55, 0.84, 1.45], label: [0, 0.72, 0] },
+  'FILL-ROOM': { position: [0.05, 0.58, -0.7], size: [2.45, 1.1, 1.25], label: [0, 0.92, 0] },
+  'FL-02-needle': { position: [-0.62, 0.26, 0.72], size: [1.05, 0.5, 0.9], label: [-0.95, 0.58, 0.15] },
+  'FL-02-stopper': { position: [0.72, 0.26, 0.72], size: [1.05, 0.5, 0.9], label: [0.95, 0.58, 0.15] },
+  'AIRLOCK-B': { position: [2.35, 0.4, 0.05], size: [0.95, 0.76, 1.45], label: [0.15, 0.7, 0] },
+  'CORRIDOR-D': { position: [-3.2, 0.26, 1.45], size: [1.55, 0.5, 1.05], label: [0, 0.58, 0.2] },
 }
 
 const COLOR: Record<ReadingStatus | 'waiting', string> = {
@@ -45,19 +39,13 @@ export default function SuiteScene({
 }) {
   const latest = latestByZone(readings)
   const known = new Set(Object.keys(LAYOUT))
-  const extras = zones.filter((zone) => !known.has(zone.id))
 
   return (
-    <Canvas camera={{ position: [9.2, 7.6, 9.8], fov: 30 }} dpr={[1, 1.5]}>
-      <color attach="background" args={['#203832']} />
-      <hemisphereLight args={['#eef7f4', '#1a2e28', 0.55]} />
-      <ambientLight intensity={0.5} />
-      <directionalLight position={[5, 8, 4]} intensity={1.25} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0.45]} receiveShadow>
-        <planeGeometry args={[10.5, 6.4]} />
-        <meshStandardMaterial color="#2a443d" roughness={0.95} />
-      </mesh>
-      <gridHelper args={[10.5, 21, '#3f5f56', '#33504a']} position={[0, 0.005, 0.45]} />
+    <Canvas camera={{ position: [7.6, 6.6, 8.4], fov: 28 }} dpr={[1, 1.5]}>
+      <color attach="background" args={['#1a2e28']} />
+      <ambientLight intensity={0.88} color="#f4fbf8" />
+      <hemisphereLight args={['#f4fbf8', '#1a2e28', 0.38]} />
+      <directionalLight position={[4, 9, 5]} intensity={0.42} color="#f7faf8" />
       {zones.filter((zone) => known.has(zone.id)).map((zone) => (
         <ZoneBox
           key={zone.id}
@@ -69,27 +57,15 @@ export default function SuiteScene({
           reduceMotion={reduceMotion}
         />
       ))}
-      {extras.map((zone, index) => (
-        <ZoneBox
-          key={zone.id}
-          zone={zone}
-          layout={{ position: [-3.2 + index * 1.7, 0.3, 2.7], size: [1.4, 0.6, 1] }}
-          status={latest.get(zone.id)?.status ?? 'waiting'}
-          deviation={openDeviation(deviations, zone.id)}
-          onOpen={onOpen}
-          reduceMotion={reduceMotion}
-        />
-      ))}
       <OrbitControls
-        autoRotate={false}
         enablePan={false}
         enableDamping
         dampingFactor={0.08}
-        minPolarAngle={0.55}
-        maxPolarAngle={1.2}
-        minDistance={6}
-        maxDistance={20}
-        target={[0, 0.25, 0.4]}
+        minPolarAngle={0.72}
+        maxPolarAngle={1.12}
+        minDistance={9.5}
+        maxDistance={15}
+        target={[-0.35, 0.35, 0.35]}
       />
     </Canvas>
   )
@@ -104,7 +80,7 @@ function ZoneBox({
   reduceMotion,
 }: {
   zone: Zone
-  layout: { position: Vec3; size: Vec3 }
+  layout: { position: Vec3; size: Vec3; label: Vec3 }
   status: ReadingStatus | 'waiting'
   deviation: Deviation | undefined
   onOpen: (id: string) => void
@@ -112,16 +88,15 @@ function ZoneBox({
 }) {
   const ref = useRef<Mesh>(null)
   const label = zoneShortName(zone)
+  const homeY = layout.position[1]
 
   useFrame((state) => {
-    const material = ref.current?.material
-    if (!material || Array.isArray(material)) return
-    const standard = material as MeshStandardMaterial
+    if (!ref.current) return
     if (status !== 'ACTION' || reduceMotion) {
-      standard.emissiveIntensity = status === 'ACTION' ? 0.35 : 0
+      ref.current.position.y = homeY
       return
     }
-    standard.emissiveIntensity = 0.22 + Math.sin(state.clock.elapsedTime * 2.4) * 0.28
+    ref.current.position.y = homeY + Math.sin(state.clock.elapsedTime * 0.7) * 0.028
   })
 
   function open() {
@@ -147,20 +122,20 @@ function ZoneBox({
       <boxGeometry args={layout.size} />
       <meshStandardMaterial
         color={COLOR[status]}
+        roughness={0.82}
+        metalness={0}
         emissive={status === 'ACTION' ? '#9b1c1c' : '#000000'}
-        emissiveIntensity={status === 'ACTION' ? 0.35 : 0}
+        emissiveIntensity={status === 'ACTION' ? 0.16 : 0}
       />
-      <Html position={[labelShift(zone.id), layout.size[1] / 2 + 0.42, 0]} center distanceFactor={8.5} zIndexRange={[8, 0]}>
-        <div className="zone-float">
-          {deviation ? (
-            <button type="button" onClick={open}>
-              {label}
-            </button>
-          ) : (
-            <strong>{label}</strong>
-          )}
-          <span>Grade {zone.grade}</span>
-        </div>
+      <Edges threshold={20} color="#e7f3ee" lineWidth={1} />
+      <Html position={layout.label} center distanceFactor={12} zIndexRange={[12, 0]} wrapperClass="zone-label">
+        {deviation ? (
+          <button type="button" className="zone-float" onClick={open} aria-label={`${label}, grade ${zone.grade}`}>
+            {label}
+          </button>
+        ) : (
+          <strong className="zone-float" title={`Grade ${zone.grade}`}>{label}</strong>
+        )}
       </Html>
     </mesh>
   )
