@@ -17,7 +17,7 @@ SR = 48000
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 FF = imageio_ffmpeg.get_ffmpeg_exe()
-music_file = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "sounds" / "music_uplifting.mp3"
+music_file = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "sounds" / "music_parallel.mp3"
 
 meta = json.loads((OUT / "video.cues.json").read_text())
 dur = float(meta["duration"])
