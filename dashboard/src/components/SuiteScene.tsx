@@ -48,7 +48,7 @@ export default function SuiteScene({
   const extras = zones.filter((zone) => !known.has(zone.id))
 
   return (
-    <Canvas camera={{ position: [6.1, 4.4, 6.3], fov: 32 }} dpr={[1, 1.5]}>
+    <Canvas camera={{ position: [6.4, 5.0, 6.8], fov: 30 }} dpr={[1, 1.5]}>
       <color attach="background" args={['#1a2e28']} />
       <ambientLight intensity={0.72} />
       <directionalLight position={[5, 8, 4]} intensity={1.25} />
@@ -86,8 +86,8 @@ export default function SuiteScene({
         dampingFactor={0.08}
         minPolarAngle={0.55}
         maxPolarAngle={1.2}
-        minDistance={5}
-        maxDistance={12}
+        minDistance={6}
+        maxDistance={16}
         target={[0, 0.25, 0.4]}
       />
     </Canvas>
