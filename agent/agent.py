@@ -389,6 +389,60 @@ async def open_deviation(reading_id: int, zone: str) -> dict:
     }
 
 
+@function_tool
+async def add_operator_statement(deviation_id: str, statement: str) -> dict:
+    """Save the operator's account of an open deviation, then notify QA.
+    Call this with their answer after open_deviation.
+
+    Args:
+        deviation_id: id returned by open_deviation, for example DEV-26-0142
+        statement: what the operator said, in their own words
+    """
+    dev_id = (deviation_id or "").strip()
+    text = (statement or "").strip()
+    if not dev_id:
+        raise ToolError("I need the deviation number before I can save that.")
+    if not text:
+        raise ToolError("Tell me what happened, and I will save it for QA.")
+
+    def _save():
+        client = _require_client()
+        updated = (
+            client.table("deviations")
+            .update({"operator_statement": text})
+            .eq("id", dev_id)
+            .execute()
+        )
+        rows = updated.data or []
+        if not rows:
+            raise ToolError("I couldn't find that deviation. Please call QA.")
+        row = rows[0]
+        reading = None
+        reading_id = row.get("reading_id")
+        if reading_id is not None:
+            got = (
+                client.table("readings")
+                .select("id,zone_id,um_0_5,um_5,status")
+                .eq("id", reading_id)
+                .limit(1)
+                .execute()
+            )
+            found = got.data or []
+            if found:
+                reading = found[0]
+        return row, reading
+
+    row, reading = await _db(_save)
+    zone = row.get("zone_id") or (reading or {}).get("zone_id")
+    notified = False
+    if reading is not None and zone:
+        notified = await notify_qa_once(dev_id, _webhook_payload(dev_id, reading, str(zone)))
+    else:
+        logger.warning("deviation %s saved without a reading; webhook skipped", dev_id)
+    logger.info("add_operator_statement %s qa_notified=%s", dev_id, notified)
+    return {"deviation_id": dev_id, "saved": True, "qa_notified": notified}
+
+
 INSTRUCTIONS = """You are Sterivox, the hands-free QA assistant on a tablet inside a pharmaceutical
 cleanroom (Fill Suite 2, filling line FL-02). The people talking to you are gowned aseptic operators:
 they cannot type, so everything happens by voice and camera.
@@ -412,6 +466,7 @@ you repeat the status the tool returned.
 - ALERT: say it is above the alert limit and ask for a repeat measurement in 5 minutes.
 - ACTION: say clearly that it is an action-limit excursion, call open_deviation, tell the operator
   QA is notified, and ask: "Was there any intervention or event in the last 10 minutes?"
+  Save their answer with add_operator_statement.
 
 Never tell an operator to release, reject or restart a batch: that is QA's decision.
 Never invent SOP steps, limits or data."""
@@ -445,7 +500,10 @@ async def entrypoint(ctx: JobContext):
         logger.info("session closed: %s", ev.reason)
 
     await session.start(
-        agent=Agent(instructions=INSTRUCTIONS, tools=[log_reading, open_deviation]),
+        agent=Agent(
+            instructions=INSTRUCTIONS,
+            tools=[log_reading, open_deviation, add_operator_statement],
+        ),
         room=ctx.room,
     )
     await session.generate_reply(

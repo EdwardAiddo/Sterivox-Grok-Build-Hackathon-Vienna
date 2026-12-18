@@ -21,4 +21,8 @@ Test: open https://agents-playground.livekit.io , connect to your LiveKit Cloud 
 turn on mic + camera, wait for "Sterivox" to greet you (English only), then say
 "Particle count, needle zone" and hold a photo of the particle counter (e.g. `counter_4180.png` from the setup kit) up to the camera
 (on your phone). Expected: it reads 4,180 back, you confirm, `log_reading` stores an ACTION
-reading and the agent asks about interventions.
+reading. On ACTION it calls `open_deviation`, tells the operator QA is notified, and asks about
+interventions in the last 10 minutes. Their answer is saved with `add_operator_statement`, which
+POSTs the Grok Bot webhook (`GROKBOT_WEBHOOK_URL` and `GROKBOT_WEBHOOK_KEY`, same Bearer JSON call
+as the setup check). `GROKBOT_ENABLED` defaults to on. If no statement arrives, that webhook fires
+once, 90 seconds after the deviation was opened. A webhook failure does not undo the saved rows.
