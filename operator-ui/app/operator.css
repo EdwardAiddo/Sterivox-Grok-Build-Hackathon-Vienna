@@ -265,6 +265,28 @@ button { font: inherit; color: inherit; }
   letter-spacing: -0.03em;
 }
 
+.buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.share-button {
+  appearance: none;
+  flex: 0 0 auto;
+  min-width: 240px;
+  min-height: 104px;
+  border: 2px solid var(--teal);
+  border-radius: 16px;
+  background: #ffffff;
+  color: var(--teal-deep);
+  font-size: clamp(1.4rem, 2.4vw, 1.8rem);
+  font-weight: 760;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.share-button[aria-pressed="true"] { background: var(--teal); color: #ffffff; }
+
 .session-button {
   appearance: none;
   width: 100%;

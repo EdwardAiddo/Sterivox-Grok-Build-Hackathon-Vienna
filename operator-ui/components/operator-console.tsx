@@ -46,6 +46,7 @@ export function OperatorConsole() {
   const [camError, setCamError] = useState<string | null>(null);
   const [pending, setPending] = useState<'start' | 'end' | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   const phase =
     session.connectionState === ConnectionState.Connected ||
@@ -149,6 +150,29 @@ export function OperatorConsole() {
     }
   }
 
+  // Fallback for the demo: share a screen or window that shows the counter image.
+  async function onShare() {
+    setSessionError(null);
+    try {
+      const next = !sharing;
+      const local = session.room.localParticipant;
+      await local.setScreenShareEnabled(next, { audio: false });
+      // Percept-1 should look at one picture: pause the camera while the screen is shared.
+      const cam = local.getTrackPublication(Track.Source.Camera);
+      if (cam?.track) {
+        if (next) await cam.mute();
+        else await cam.unmute();
+      }
+      setSharing(next);
+    } catch {
+      setSessionError('Screen sharing did not start. Allow it in the browser, then try again.');
+    }
+  }
+
+  useEffect(() => {
+    if (!session.isConnected) setSharing(false);
+  }, [session.isConnected]);
+
   const buttonLabel = pending === 'end'
     ? 'Ending session'
     : pending === 'start' || phase === 'starting'
@@ -189,15 +213,27 @@ export function OperatorConsole() {
           {sessionError ? (
             <p className="session-error" role="alert">{sessionError}</p>
           ) : null}
-          <button
-            type="button"
-            className="session-button"
-            data-phase={phase}
-            onClick={() => void onPress()}
-            disabled={pending !== null || phase === 'starting'}
-          >
-            {buttonLabel}
-          </button>
+          <div className="buttons">
+            <button
+              type="button"
+              className="session-button"
+              data-phase={phase}
+              onClick={() => void onPress()}
+              disabled={pending !== null || phase === 'starting'}
+            >
+              {buttonLabel}
+            </button>
+            {phase === 'live' ? (
+              <button
+                type="button"
+                className="share-button"
+                aria-pressed={sharing}
+                onClick={() => void onShare()}
+              >
+                {sharing ? 'Stop sharing' : 'Share screen'}
+              </button>
+            ) : null}
+          </div>
         </div>
       </section>
       <RoomAudioRenderer />
