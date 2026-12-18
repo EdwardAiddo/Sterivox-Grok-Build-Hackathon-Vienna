@@ -1,4 +1,4 @@
-# Sterivox agent – step 1 (Percept-1 talks + sees)
+# Sterivox agent (Percept-1 talks, sees, and logs readings)
 
 Python 3.10+ needed. From this folder, in PowerShell:
 
@@ -10,11 +10,15 @@ python agent.py dev
 ```
 
 Keys are read from the repo root `.env` (git-ignored). Add `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
-`LIVEKIT_API_SECRET` there, next to `MAZED_API_KEY` (LiveKit Cloud -> project -> Settings -> API keys).
+`LIVEKIT_API_SECRET` there, next to `MAZED_API_KEY` (LiveKit Cloud -> project -> Settings -> API keys),
+plus `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Zones and limits load from Supabase when the
+session starts; if that fails, the agent keeps the built-in Annex 1 tables.
 Percept-1 needs a public LiveKit URL: LiveKit Cloud, not localhost.
+
+`pytest` checks `classify()` against the Annex 1 boundaries. It does not call Supabase.
 
 Test: open https://agents-playground.livekit.io , connect to your LiveKit Cloud project,
 turn on mic + camera, wait for "Sterivox" to greet you (English only), then say
 "Particle count, needle zone" and hold a photo of the particle counter (e.g. `counter_4180.png` from the setup kit) up to the camera
-(on your phone). Expected: it reads 4,180 back, you confirm, `check_reading` logs ACTION
-in the terminal and the agent asks about interventions.
+(on your phone). Expected: it reads 4,180 back, you confirm, `log_reading` stores an ACTION
+reading and the agent asks about interventions.
