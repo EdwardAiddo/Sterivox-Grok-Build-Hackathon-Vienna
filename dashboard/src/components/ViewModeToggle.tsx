@@ -22,7 +22,7 @@ export function ViewModeToggle() {
       (context) => {
         gsap.to(marker, {
           x: mode === 'expert' ? travel : 0,
-          duration: context.conditions?.reduce ? 0 : 0.38,
+          duration: context.conditions?.reduce ? 0 : 0.22,
           ease: 'sterivox',
           overwrite: 'auto',
         })

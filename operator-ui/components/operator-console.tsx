@@ -26,6 +26,7 @@ import {
 } from 'livekit-client';
 import { TokenSource } from 'livekit-client';
 import { latestReading } from '@/lib/reading-result';
+import { attachSquircles } from '@/lib/squircles';
 import {
   alertLineId,
   deriveSessionVisual,
@@ -39,6 +40,7 @@ import {
 } from '@/lib/session-visual';
 
 gsap.registerPlugin(useGSAP);
+gsap.defaults({ duration: 0.22, ease: 'power2.out' });
 
 const MODE_KEY = 'sterivox-view-mode';
 
@@ -57,6 +59,8 @@ export function OperatorConsole() {
   const [talking, setTalking] = useState(false);
   const krispRef = useRef<{ setEnabled: (on: boolean) => Promise<boolean | undefined> } | null>(null);
   const [mode, setMode] = useState<Guidance>('guided');
+
+  useEffect(() => attachSquircles(rootRef.current), []);
 
   const phase =
     session.connectionState === ConnectionState.Connected ||
@@ -447,7 +451,7 @@ function ModeSwitch({ mode, onSelect }: { mode: Guidance; onSelect: (mode: Guida
       (context) => {
         gsap.to(marker, {
           x: mode === 'expert' ? travel : 0,
-          duration: context.conditions?.reduce ? 0 : 0.38,
+          duration: context.conditions?.reduce ? 0 : 0.22,
           ease: 'power3.out',
           overwrite: 'auto',
         });
@@ -599,13 +603,12 @@ function SessionFace({
           const reduce = Boolean(context.conditions?.reduce);
           gsap.fromTo(
             '.state-ink',
-            { y: reduce ? 0 : 24, autoAlpha: reduce ? 1 : 0, filter: reduce ? 'blur(0px)' : 'blur(8px)' },
+            { y: reduce ? 0 : 8, autoAlpha: reduce ? 1 : 0 },
             {
               y: 0,
               autoAlpha: 1,
-              filter: 'blur(0px)',
-              duration: reduce ? 0 : 0.46,
-              ease: 'power3.out',
+              duration: reduce ? 0 : 0.22,
+              ease: 'power2.out',
               overwrite: 'auto',
             },
           );
@@ -713,7 +716,7 @@ function GuideSteps({ phase }: { phase: 'idle' | 'starting' | 'live' }) {
   useGSAP(
     () => {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      gsap.fromTo('.guide-step[data-current="true"]', { scale: 0.97 }, { scale: 1, duration: 0.25, ease: 'power2.out' });
+      gsap.fromTo('.guide-step[data-current="true"]', { scale: 0.985 }, { scale: 1, duration: 0.2, ease: 'power2.out' });
     },
     { dependencies: [step], scope: ref },
   );

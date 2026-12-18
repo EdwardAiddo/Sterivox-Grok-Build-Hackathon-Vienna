@@ -34,7 +34,7 @@ export function StatusStepper({ status }: { status: DeviationStatus }) {
           {
             scaleX: index / (STEPS.length - 1),
             transformOrigin: 'left center',
-            duration: context.conditions?.reduce ? 0 : 0.7,
+            duration: context.conditions?.reduce ? 0 : 0.24,
             ease: 'power2.inOut',
           },
         )

@@ -55,7 +55,7 @@ export function EventFeed({
       gsap.from(unseen, {
         y: -14,
         autoAlpha: 0,
-        duration: 0.42,
+        duration: 0.22,
         stagger: 0.05,
         ease: 'power2.out',
       })
@@ -69,7 +69,7 @@ export function EventFeed({
     if (!row) return
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-      gsap.fromTo(row, { backgroundColor: '#f6d5d1' }, { backgroundColor: 'rgba(246, 213, 209, 0)', duration: 1.15, ease: 'power2.out' })
+      gsap.fromTo(row, { backgroundColor: '#f6ddd9' }, { backgroundColor: 'rgba(246, 221, 217, 0)', duration: 0.24, ease: 'power2.out' })
     })
     return () => mm.revert()
   }, { scope: listRef, dependencies: [flashId] })

@@ -1,0 +1,70 @@
+/* Sterivox instrument tokens. Copied into operator-ui/app/sterivox-tokens.css. */
+:root {
+  --paper: #f4f2ee;
+  --paper-2: #fbfaf7;
+  --bench: #e7e3db;
+  --ink: #1c1b19;
+  --ink-soft: #5c5852;
+  --line: #d4cfc6;
+  --accent: #0c4a45;
+  --accent-ink: #f7f4ef;
+  --grey-1: #efece6;
+  --grey-2: #e4e0d8;
+  --grey-3: #8a847a;
+  --ok: #1b5e34;
+  --ok-bg: #e3f0e6;
+  --alert: #8a5a10;
+  --alert-bg: #f6ebd4;
+  --action: #9b1c1c;
+  --action-bg: #f6ddd9;
+  --r-8: 8px;
+  --r-14: 14px;
+  --r-22: 22px;
+  --sans: "Instrument Sans", "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --housing: var(--paper);
+  --housing-ink: var(--ink);
+  --housing-muted: var(--ink-soft);
+  --lamp: var(--accent);
+  --bg: var(--paper);
+  --surface: var(--paper-2);
+  --shadow: none;
+  color: var(--ink);
+  background: var(--paper);
+  color-scheme: light;
+}
+
+:where(
+  button,
+  input,
+  .plate,
+  .banner,
+  .readout,
+  .room,
+  .now-strip,
+  .now-strip li,
+  .glossary-chip,
+  .status-pill,
+  .dialog-content,
+  .call-panel,
+  .call-tile,
+  .view-toggle,
+  .mode-switch,
+  .mode-thumb,
+  .badge,
+  .zone-float,
+  .tooltip,
+  .state,
+  .preview,
+  .share-button,
+  .session-button,
+  .talk-button,
+  .mic-chip,
+  .guide-step,
+  .session-error,
+  .rabs,
+  .action-ring
+) {
+  corner-shape: squircle;
+}

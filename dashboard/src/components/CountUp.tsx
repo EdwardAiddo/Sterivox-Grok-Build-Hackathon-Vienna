@@ -20,7 +20,7 @@ export function CountUp({ value }: { value: number }) {
       (context) => {
         gsap.to(state, {
           n: value,
-          duration: context.conditions?.reduce || start === value ? 0 : 0.85,
+          duration: context.conditions?.reduce || start === value ? 0 : 0.24,
           ease: 'power2.out',
           onUpdate: () => {
             el.textContent = formatCount(Math.round(state.n))
