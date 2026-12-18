@@ -3,3 +3,4 @@ livekit-plugins-mazed @ https://percept.mazed.ai/downloads/livekit_plugins_mazed
 python-dotenv
 supabase
 pytest
+langfuse>=3

@@ -1,6 +1,7 @@
 """End-to-end backend test for Sterivox, no voice needed.
 
 Runs the demo path the voice agent takes:
+  0. lookup_sop ("what do I do after an action-limit excursion") -> expect SOP-EM-022
   1. log_reading (FL-02-needle, 4180 / 12, camera)  -> expect ACTION + deviation_id
   2. add_operator_statement                          -> expect qa_notified True (Grok Bot webhook 2xx)
   3. poll Supabase every 10 s (max 4 min)            -> expect status 'draft_ready' (Grok Bot saved a report)
@@ -35,6 +36,18 @@ async def call_tool(tool, **kwargs):
     """livekit FunctionTool objects are callable as the wrapped async function."""
     fn = getattr(tool, "__wrapped__", None) or getattr(tool, "_func", None) or tool
     return await fn(**kwargs)
+
+
+async def check_lookup_sop() -> None:
+    question = "what do I do after an action-limit excursion"
+    try:
+        res = await call_tool(sv.lookup_sop, question=question)
+    except Exception as exc:
+        step("0 lookup_sop", False, f"{type(exc).__name__}: {exc}")
+        return
+    sections = res.get("sections") or []
+    found = any(s.get("sop_id") == "SOP-EM-022" for s in sections)
+    step("0 lookup_sop", found, json.dumps(res)[:400])
 
 
 async def run_agent_steps() -> str | None:
@@ -124,6 +137,7 @@ async def main() -> int:
     ap.add_argument("--mcp", default="http://localhost:8787/mcp")
     args = ap.parse_args()
 
+    await check_lookup_sop()
     dev_id = args.deviation or await run_agent_steps()
     if dev_id and not args.skip_poll:
         await asyncio.to_thread(poll_draft, dev_id)

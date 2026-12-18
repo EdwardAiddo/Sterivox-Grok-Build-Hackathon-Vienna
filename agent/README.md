@@ -27,3 +27,7 @@ POSTs the Grok Bot webhook (`GROKBOT_WEBHOOK_URL` and `GROKBOT_WEBHOOK_KEY`, sam
 as the setup check). `GROKBOT_ENABLED` defaults to on. If no statement arrives, that webhook fires
 once, 90 seconds after the deviation was opened. A webhook failure does not undo the saved rows.
 When the operator reports an intervention, the agent calls `log_intervention` (zone, reason, optional glove port).
+Procedure questions go through `lookup_sop`, which searches `sops/` locally and cites the SOP number.
+`LANGFUSE_ENABLED` defaults to on when `LANGFUSE_PUBLIC_KEY` is set: one trace per LiveKit session,
+one span per tool call. A tracing failure does not fail the tool. The session does not use the
+15-second user-away prompt, so a silent measurement is not interrupted.

@@ -6,10 +6,17 @@ Confirmed readings are stored in Supabase. classify() owns the limit check.
 Run:  python agent.py dev     (console mode is NOT supported by Percept-1)
 """
 import asyncio
+import contextvars
+import functools
+import inspect
 import json
 import logging
+import math
 import os
 import random
+import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -172,7 +179,308 @@ def _source(source: str) -> str:
     return cleaned
 
 
+# --- SOPs: local keyword / BM25 search. No network.
+SOPS_DIR = HERE / "sops"
+_SOP_CHARS = 1500
+_TOKEN = re.compile(r"[a-z0-9]+")
+_STOP = frozenset(
+    """
+    a an the to of for and or in on at by from with after before during do does did
+    i you we what how when where why is are was were be my your their it this that
+    me them about into over under any some
+    """.split()
+)
+_sop_sections: list[dict] | None = None
+
+
+def _tokens(text: str) -> list[str]:
+    out = []
+    for raw in _TOKEN.findall(text.lower()):
+        if len(raw) > 3 and raw.endswith("s") and not raw.endswith("ss"):
+            raw = raw[:-1]
+        if raw not in _STOP and len(raw) > 1:
+            out.append(raw)
+    return out
+
+
+def _load_sop_sections() -> list[dict]:
+    global _sop_sections
+    if _sop_sections is not None:
+        return _sop_sections
+    sections: list[dict] = []
+    if SOPS_DIR.is_dir():
+        for path in sorted(SOPS_DIR.glob("*.md")):
+            sop_id = path.name.split("_", 1)[0]
+            sop_title = ""
+            title = ""
+            buf: list[str] = []
+
+            def flush() -> None:
+                body = "\n".join(buf).strip()
+                if not title or not body:
+                    return
+                sections.append(
+                    {
+                        "sop_id": sop_id,
+                        "title": title,
+                        "text": body,
+                        "tokens": _tokens(f"{sop_id} {sop_title}\n{title}\n{body}"),
+                    }
+                )
+
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("# "):
+                    sop_title = line[2:].strip()
+                    continue
+                if line.startswith("## "):
+                    flush()
+                    title = line[3:].strip()
+                    buf = []
+                    continue
+                if title:
+                    buf.append(line)
+            flush()
+    _sop_sections = sections
+    return sections
+
+
+def _bm25(question: str, k: int = 2) -> list[dict]:
+    """Best sections for a question. Empty when no query word hits a SOP."""
+    docs = _load_sop_sections()
+    query = _tokens(question)
+    if not docs or not query:
+        return []
+    df: dict[str, int] = {}
+    lengths = []
+    tfs = []
+    for doc in docs:
+        counts: dict[str, int] = {}
+        for tok in doc["tokens"]:
+            counts[tok] = counts.get(tok, 0) + 1
+        tfs.append(counts)
+        lengths.append(len(doc["tokens"]) or 1)
+        for tok in counts:
+            df[tok] = df.get(tok, 0) + 1
+    avg = sum(lengths) / len(lengths)
+    n = len(docs)
+    k1, b = 1.2, 0.75
+    ranked: list[tuple[int, float, int]] = []
+    for i, tf in enumerate(tfs):
+        score = 0.0
+        for term in query:
+            freq = tf.get(term, 0)
+            if not freq:
+                continue
+            idf = math.log(1 + (n - df[term] + 0.5) / (df[term] + 0.5))
+            denom = freq + k1 * (1 - b + b * lengths[i] / avg)
+            score += idf * (freq * (k1 + 1)) / denom
+        if score > 0:
+            title_hits = sum(1 for term in query if term in set(_tokens(docs[i]["title"])))
+            ranked.append((title_hits, score, i))
+    # A heading that uses the query words beats a table that only repeats one of them.
+    ranked.sort(reverse=True)
+    if not ranked:
+        return []
+    best_score = ranked[0][1]
+    picked = []
+    for hits, score, i in ranked:
+        if picked and hits < ranked[0][0] and score < best_score * 0.45:
+            continue
+        picked.append((score, i))
+        if len(picked) == k:
+            break
+    out = []
+    used = 0
+    for _, i in picked:
+        doc = docs[i]
+        title = doc["title"]
+        room = _SOP_CHARS - used - len(title)
+        if out and room < 80:
+            break
+        text = doc["text"]
+        if len(text) > max(room, 0):
+            text = text[: max(room, 0)].rstrip()
+            if text:
+                text = text[:-1] + "…"
+        out.append({"sop_id": doc["sop_id"], "title": title, "text": text})
+        used += len(title) + len(text)
+        if used >= _SOP_CHARS:
+            break
+    return out
+
+
+# --- Langfuse: one trace per LiveKit session, one span per tool call.
+# Failures here are logged and swallowed. Tools never wait on the network.
+_lf_client = None
+_lf_broken = False
+_lf_root = None
+_lf_ctx: contextvars.ContextVar = contextvars.ContextVar("sterivox_langfuse_root", default=None)
+
+
+def _tracing_on() -> bool:
+    flag = os.getenv("LANGFUSE_ENABLED")
+    if flag is not None and flag.strip() != "":
+        return flag.strip().lower() in {"1", "true", "yes", "on"}
+    return bool((os.getenv("LANGFUSE_PUBLIC_KEY") or "").strip())
+
+
+def _langfuse_client():
+    """Build the SDK client once. None when tracing is off or the SDK cannot start."""
+    global _lf_client, _lf_broken
+    if _lf_broken or not _tracing_on():
+        return None
+    if _lf_client is None:
+        try:
+            from langfuse import Langfuse
+
+            _lf_client = Langfuse()
+        except Exception as exc:
+            _lf_broken = True
+            logger.warning("langfuse disabled (%s)", type(exc).__name__)
+            return None
+    return _lf_client
+
+
+def _trace_root():
+    root = _lf_ctx.get()
+    return root if root is not None else _lf_root
+
+
+def _jsonish(value, limit: int = 2000):
+    try:
+        text = json.dumps(value, default=str, ensure_ascii=False)
+    except Exception:
+        text = str(value)
+    if len(text) > limit:
+        return text[: limit - 1] + "…"
+    return text
+
+
+def _start_tool_span(name: str, inputs: dict):
+    root = _trace_root()
+    if root is None:
+        return None
+    try:
+        return root.start_observation(
+            name=name,
+            as_type="tool",
+            input=_jsonish(inputs),
+        )
+    except Exception as exc:
+        logger.warning("langfuse span not started (%s)", type(exc).__name__)
+        return None
+
+
+def _finish_tool_span(span, output, status: str, started: float) -> None:
+    if span is None:
+        return
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    try:
+        span.update(
+            output=_jsonish(output),
+            level="ERROR" if status == "error" else "DEFAULT",
+            status_message=status,
+            metadata={"status": status, "duration_ms": duration_ms},
+        )
+        span.end()
+    except Exception as exc:
+        logger.warning("langfuse span not finished (%s)", type(exc).__name__)
+
+
+async def _open_session_trace(session_id: str) -> None:
+    """One trace for this LiveKit room. A tracing failure leaves tools untouched."""
+    global _lf_root
+    if not _tracing_on():
+        return
+    try:
+        client = await asyncio.to_thread(_langfuse_client)
+    except Exception as exc:
+        logger.warning("langfuse disabled (%s)", type(exc).__name__)
+        return
+    if client is None:
+        return
+    try:
+        root = client.start_observation(
+            name="livekit-session",
+            as_type="span",
+            input={"session_id": session_id},
+            metadata={"session_id": session_id},
+        )
+    except Exception as exc:
+        logger.warning("langfuse trace not started (%s)", type(exc).__name__)
+        return
+    _lf_root = root
+    _lf_ctx.set(root)
+
+
+def _close_session_trace() -> None:
+    global _lf_root
+    root = _lf_root
+    _lf_root = None
+    if root is None:
+        return
+    try:
+        root.end()
+    except Exception as exc:
+        logger.warning("langfuse trace not closed (%s)", type(exc).__name__)
+        return
+
+    def _flush() -> None:
+        try:
+            if _lf_client is not None:
+                _lf_client.flush()
+        except Exception as exc:
+            logger.warning("langfuse flush failed (%s)", type(exc).__name__)
+
+    threading.Thread(target=_flush, name="langfuse-flush", daemon=True).start()
+
+
+def _traced(fn):
+    """Record a tool span around fn. The wrapper keeps fn's signature for Percept."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            inputs = dict(bound.arguments)
+        except Exception:
+            inputs = {}
+        span = _start_tool_span(fn.__name__, inputs)
+        started = time.perf_counter()
+        try:
+            result = await fn(*args, **kwargs)
+        except Exception as exc:
+            _finish_tool_span(span, {"error": type(exc).__name__}, "error", started)
+            raise
+        _finish_tool_span(span, result, "ok", started)
+        return result
+
+    wrapper.__signature__ = sig
+    return wrapper
+
+
 @function_tool
+@_traced
+async def lookup_sop(question: str) -> dict:
+    """Look up a cleanroom procedure in the site SOPs.
+    Call this for "what's the procedure for…" and answer only from the sections returned.
+
+    Args:
+        question: what the operator asked, in their words
+    """
+    sections = _bm25(question or "")
+    if not sections:
+        return {
+            "sections": [],
+            "note": "Not in the SOPs. Suggest calling QA.",
+        }
+    return {"sections": sections}
+
+
+@function_tool
+@_traced
 async def log_reading(
     zone: str,
     um_0_5: int,
@@ -360,6 +668,7 @@ def _insert_deviation(client, rid: int, zone: str) -> str:
 
 
 @function_tool
+@_traced
 async def open_deviation(reading_id: int, zone: str) -> dict:
     """Open a deviation for an action-limit reading. Inserts only; QA is notified when the
     operator's statement is saved, or 90 seconds later if they don't answer.
@@ -405,6 +714,7 @@ async def open_deviation(reading_id: int, zone: str) -> dict:
 
 
 @function_tool
+@_traced
 async def add_operator_statement(deviation_id: str, statement: str) -> dict:
     """Save the operator's account of an open deviation, then notify QA.
     Call this with their answer after open_deviation.
@@ -459,6 +769,7 @@ async def add_operator_statement(deviation_id: str, statement: str) -> dict:
 
 
 @function_tool
+@_traced
 async def log_intervention(zone: str, kind: str, glove_port: str = "") -> dict:
     """Record an intervention the operator just reported.
 
@@ -501,43 +812,36 @@ async def log_intervention(zone: str, kind: str, glove_port: str = "") -> dict:
     }
 
 
-INSTRUCTIONS = """You are Sterivox, the hands-free QA assistant on a tablet inside a pharmaceutical
-cleanroom (Fill Suite 2, filling line FL-02). The people talking to you are gowned aseptic operators:
-they cannot type, so everything happens by voice and camera.
+INSTRUCTIONS = """You are Sterivox, the hands-free QA assistant on a tablet in Fill Suite 2 (line FL-02).
+Operators are gowned and cannot type. One or two short sentences. Say numbers in words.
+Stay quiet while they measure or hold the counter. Do not ask if they are still there.
 
-How you speak: short, clear sentences. Say numbers plainly ("four thousand one hundred eighty per cubic metre").
+When they say "particle count" or show the counter, read the display: 0.5 micron and 5.0 micron,
+the big number on the right of each row (particles per cubic metre). If it is blurry, ask them
+to hold it closer. If they did not name the zone, ask.
 
-You can see the operator's camera or screen share. When they say "particle count", "look at this" or
-"read the counter", LOOK at the video: the particle counter display shows two rows, 0.5 micron and
-5.0 micron, with a big number on the right of each row (particles per cubic metre).
-
-Readings: when the operator says "particle count" and names a zone, or holds the particle counter up
-to the camera, read the two values from the display (0.5 micron and 5 micron, particles per cubic metre)
-or from what they say. Always confirm before logging: "I read X at 0.5 micron and Y at 5 micron for
-<zone>. Correct?" Never guess a number: if the display is blurry or cut off, ask them to hold it closer
-and steadier. If they didn't say the zone, ask for it.
-
-Limits: after the operator confirms, call log_reading. Pass source "camera" when the numbers came from
-the display, and "voice" when the operator spoke them. You never decide pass or fail yourself;
-you repeat the status the tool returned.
+Confirm before logging: "I read X at 0.5 micron and Y at 5 micron for <zone>. Correct?"
+Then call log_reading (source "camera" from the display, "voice" if they spoke the numbers).
+Repeat the status the tool returns. Never decide pass or fail yourself.
 - OK: "Logged, within limits."
-- ALERT: say it is above the alert limit and ask for a repeat measurement in 5 minutes.
-- ACTION: log_reading has already opened a deviation (deviation_id in the result). Say clearly that it
-  is an action-limit excursion, give the deviation number, say QA is being notified, and ask:
-  "Was there any intervention or event in the last 10 minutes?" Save their answer with
-  add_operator_statement, then say "Thank you, QA has it."
-Keep every reply to one or two short sentences.
+- ALERT: above the alert limit; ask for a repeat measurement in 5 minutes.
+- ACTION: log_reading already opened a deviation. Say it is an action-limit excursion, give the
+  deviation number, say QA is being notified, and ask about any intervention or event in the last
+  10 minutes. Save their answer with add_operator_statement, then say "Thank you, QA has it."
 
-Interventions: when the operator reports an intervention (the line, the reason, and a glove port
-if they name one), call log_intervention.
+When they report an intervention, call log_intervention with the zone, the reason, and the glove
+port if they name one.
 
-Never tell an operator to release, reject or restart a batch: that is QA's decision.
-Never invent SOP steps, limits or data."""
+For "what's the procedure for…", call lookup_sop and answer only from the sections it returns.
+Cite the SOP number, for example SOP-EM-022. If it returns no sections, say that is not in the
+SOPs and suggest calling QA. Never invent SOP steps, limits, or data.
+Never tell an operator to release, reject, or restart a batch. That is QA's decision."""
 
 KEYTERMS = [
     "Sterivox", "Annex 1", "GMP", "FL-02", "needle zone", "stopper bowl", "RABS",
     "Grade A", "Grade B", "micron", "particle count", "alert limit", "action limit",
     "deviation", "CAPA", "SOP", "glove port", "airlock",
+    "SOP-EM-022", "SOP-AS-014", "SOP-RB-031",
 ]
 
 server = AgentServer()
@@ -549,9 +853,13 @@ server = AgentServer()
 async def entrypoint(ctx: JobContext):
     await ctx.connect()
     await asyncio.to_thread(load_zones_and_limits)
+    session_id = getattr(ctx.room, "name", "") or "livekit"
+    await _open_session_trace(session_id)
 
+    # None disables the 15s user-away prompt ("Still there?") during a silent measurement.
     session = AgentSession(
-        llm=mazed.realtime.RealtimeModel(voice="sophie", keyterms=KEYTERMS)
+        llm=mazed.realtime.RealtimeModel(voice="sophie", keyterms=KEYTERMS),
+        user_away_timeout=None,
     )
 
     @session.on("error")
@@ -565,18 +873,22 @@ async def entrypoint(ctx: JobContext):
     @session.on("close")
     def _on_close(ev):
         logger.info("session closed: %s", ev.reason)
+        _close_session_trace()
 
-    await session.start(
-        agent=Agent(
-            instructions=INSTRUCTIONS,
-            tools=[log_reading, add_operator_statement, log_intervention],
-        ),
-        room=ctx.room,
-    )
-    await session.generate_reply(
-        instructions="Introduce yourself in one sentence as Sterivox and say the operator can "
-        "say 'particle count' and show the counter to the camera."
-    )
+    try:
+        await session.start(
+            agent=Agent(
+                instructions=INSTRUCTIONS,
+                tools=[log_reading, lookup_sop, add_operator_statement, log_intervention],
+            ),
+            room=ctx.room,
+        )
+        await session.generate_reply(
+            instructions="Say one sentence only: you are Sterivox, and they can say particle count and show the counter."
+        )
+    except Exception:
+        _close_session_trace()
+        raise
 
 
 if __name__ == "__main__":
