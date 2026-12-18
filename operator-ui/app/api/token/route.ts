@@ -1,5 +1,16 @@
 import { NextResponse } from 'next/server';
+import path from 'node:path';
 import { AccessToken, type VideoGrant } from 'livekit-server-sdk';
+
+// LiveKit keys live in the repo-root .env (shared with agent/ and mcp-server/).
+// Values already set (e.g. from operator-ui/.env.local) are not overwritten.
+if (!process.env.LIVEKIT_API_SECRET) {
+  try {
+    process.loadEnvFile(path.join(process.cwd(), '..', '.env'));
+  } catch {
+    // No repo-root .env: the POST handler reports missing credentials.
+  }
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
