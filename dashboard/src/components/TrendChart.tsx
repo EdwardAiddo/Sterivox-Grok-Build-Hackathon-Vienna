@@ -1,5 +1,8 @@
 import { formatCount, formatTime } from '../lib/format'
+import { useViewMode } from '../lib/view-mode'
 import type { Limit, Reading, Zone } from '../lib/types'
+import { zoneShortName } from '../lib/voice'
+import { EmptyLine } from './StatePlate'
 
 export function TrendChart({
   zone,
@@ -15,21 +18,25 @@ export function TrendChart({
     .filter((reading) => new Date(reading.taken_at).getTime() >= cutoff)
     .sort((a, b) => (a.taken_at < b.taken_at ? -1 : 1))
   const series = inWindow.length >= 2 ? inWindow : [...readings].sort((a, b) => (a.taken_at < b.taken_at ? -1 : 1)).slice(-16)
-  const windowLabel = inWindow.length >= 2 ? 'last 2 hours' : 'latest readings on file'
+  const { guided } = useViewMode()
+  const windowLabel = inWindow.length >= 2 ? (guided ? 'the last 2 hours' : 'last 2 hours') : guided ? 'the latest checks on file' : 'latest readings on file'
+  const place = zone ? (guided ? zoneShortName(zone) : zone.name) : 'Particles'
 
   return (
     <section className="plate chart-plate">
       <header className="plate-head">
         <h2>
-          {zone ? zone.name : 'Particles'} · ≥ 0.5 µm, {windowLabel}
+          {guided ? `${place}: particles at 0.5 µm, ${windowLabel}` : `${place} · ≥ 0.5 µm, ${windowLabel}`}
         </h2>
         <p className="legend">
-          <span className="tone-action">action {limit?.action_0_5um != null ? formatCount(limit.action_0_5um) : '—'}</span>
-          <span className="tone-alert">alert {limit?.alert_0_5um != null ? formatCount(limit.alert_0_5um) : '—'}</span>
+          <span className="tone-action">{guided ? 'limit' : 'action'} {limit?.action_0_5um != null ? formatCount(limit.action_0_5um) : '—'}</span>
+          <span className="tone-alert">{guided ? 'early warning' : 'alert'} {limit?.alert_0_5um != null ? formatCount(limit.alert_0_5um) : '—'}</span>
         </p>
       </header>
       {series.length < 2 ? (
-        <p className="empty">Two readings are needed before this zone can draw a line.</p>
+        <EmptyLine>
+          {guided ? 'Two air checks are needed before this room can draw a line.' : 'Two readings are needed before this zone can draw a line.'}
+        </EmptyLine>
       ) : (
         <Chart series={series} action={limit?.action_0_5um ?? null} alert={limit?.alert_0_5um ?? null} />
       )}

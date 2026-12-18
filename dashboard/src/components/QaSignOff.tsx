@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { formatDateTime } from '../lib/format'
 import type { Deviation, DeviationStatus } from '../lib/types'
+import { useViewMode } from '../lib/view-mode'
+import { StatusPill } from './StatusPill'
 import { StatusStepper } from './StatusStepper'
-import { Badge } from './ui/badge'
 import { ConfirmDialog } from './ui/dialog'
 
 const LABELS: Record<DeviationStatus, string> = {
@@ -23,6 +24,7 @@ export function QaSignOff({
   const [pending, setPending] = useState<'approved' | 'rejected' | null>(null)
   const [confirm, setConfirm] = useState<'approved' | 'rejected' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const { guided } = useViewMode()
   const ready = deviation.status === 'draft_ready'
 
   function ask(status: 'approved' | 'rejected') {
@@ -52,8 +54,8 @@ export function QaSignOff({
   return (
     <aside className="rail">
       <section className="plate signoff">
-        <h2>QA sign-off</h2>
-        <Badge tone={deviation.status}>{LABELS[deviation.status]}</Badge>
+        <h2>{guided ? 'Quality sign-off' : 'QA sign-off'}</h2>
+        <StatusPill status={deviation.status} />
         <StatusStepper status={deviation.status} />
         {ready ? (
           <form

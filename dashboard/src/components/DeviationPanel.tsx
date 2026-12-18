@@ -1,9 +1,14 @@
 import { formatCount, formatTime, likelihoodWidth, normalizeCapa, normalizeCauses, splitReport } from '../lib/format'
+import { useViewMode } from '../lib/view-mode'
 import type { Deviation, Limit, Reading, Zone } from '../lib/types'
+import { deviationHeadline } from '../lib/voice'
+import { GlossaryChip } from './GlossaryChip'
 import { LimitBar } from './LimitBar'
+import { NowStrip } from './NowStrip'
 import { QaSignOff } from './QaSignOff'
 import { ReportMarkdown } from './ReportMarkdown'
-import { StatusMark } from './StatusMark'
+import { EmptyLine } from './StatePlate'
+import { StatusPill } from './StatusPill'
 
 export function DeviationPanel({
   deviation,
@@ -22,22 +27,27 @@ export function DeviationPanel({
   onBack: () => void
   onJoin?: () => void
 }) {
+  const { guided } = useViewMode()
   const report = splitReport(deviation.report_markdown)
   const causes = normalizeCauses(deviation.root_causes)
   const capa = normalizeCapa(deviation.capa)
-  const title = report.title ?? `${zone ? `Grade ${zone.grade} ` : ''}excursion at ${zone?.name ?? deviation.zone_id}`
+  const headline = deviationHeadline(deviation, zone, reading, limit)
 
   return (
     <div className="deviation">
       <div className="deviation-main">
         <button type="button" className="text-btn" onClick={onBack}>
-          Back to deviations
+          {guided ? 'Back to investigations' : 'Back to deviations'}
         </button>
-        <p className="crumb">
-          {deviation.id}
-          {zone ? ` · Grade ${zone.grade} · ${zone.name}` : ''}
-        </p>
-        <h1>{title}</h1>
+        {guided ? null : (
+          <p className="crumb">
+            {deviation.id}
+            {zone ? ` · Grade ${zone.grade} · ${zone.name}` : ''}
+          </p>
+        )}
+        <h1>{headline}</h1>
+        {guided ? null : report.title ? <p className="crumb">{report.title}</p> : null}
+        {guided ? <NowStrip deviation={deviation} /> : null}
         {onJoin ? (
           <button type="button" className="join-call join-call-block" onClick={onJoin}>
             Join cleanroom call
@@ -45,9 +55,11 @@ export function DeviationPanel({
         ) : null}
         {reading ? (
           <div className="plate reading-plate">
-            <p className={`reading-fact tone-${reading.status.toLowerCase()}`}>
-              <StatusMark status={reading.status} />
-              {formatTime(reading.taken_at)} · {formatCount(reading.um_0_5)} /m³ ≥ 0.5 µm · {formatCount(reading.um_5)} /m³ ≥ 5 µm · {reading.status}
+            <p className="reading-fact">
+              <StatusPill status={reading.status} />
+              {guided
+                ? `${formatTime(reading.taken_at)} · ${formatCount(reading.um_5)} larger particles`
+                : `${formatTime(reading.taken_at)} · ${formatCount(reading.um_0_5)} /m³ ≥ 0.5 µm · ${formatCount(reading.um_5)} /m³ ≥ 5 µm`}
             </p>
             <LimitBar
               value={reading.um_0_5}
@@ -66,7 +78,7 @@ export function DeviationPanel({
               {reading ? <footer>{reading.operator_id}</footer> : null}
             </blockquote>
           ) : (
-            <p className="empty">No operator statement on this deviation yet.</p>
+            <EmptyLine>{guided ? 'The operator has not added a statement yet.' : 'No operator statement on this deviation yet.'}</EmptyLine>
           )}
         </article>
 
@@ -75,14 +87,14 @@ export function DeviationPanel({
         ) : (
           <article className="plate">
             <h2>Report</h2>
-            <p className="empty">No report yet. It appears here when the draft is written.</p>
+            <EmptyLine>{guided ? 'The draft appears here once it is written.' : 'No report yet. It appears here when the draft is written.'}</EmptyLine>
           </article>
         )}
 
         <article className="plate causes">
-          <h2>Root causes</h2>
+          <h2>{guided ? 'Possible reasons' : 'Root causes'}</h2>
           {causes.length === 0 ? (
-            <p className="empty">No root causes stored on the record.</p>
+            <EmptyLine>{guided ? 'No possible reasons are stored on this record yet.' : 'No root causes stored on the record.'}</EmptyLine>
           ) : (
             <ol>
               {causes.map((cause, index) => (
@@ -104,9 +116,12 @@ export function DeviationPanel({
         </article>
 
         <article className="plate">
-          <h2>CAPA</h2>
+          <h2 className="heading-with-chip">
+            CAPA
+            {guided ? <GlossaryChip term="CAPA" text="The fix for this event, plus the change that keeps it from happening again." /> : null}
+          </h2>
           {capa.length === 0 ? (
-            <p className="empty">No CAPA stored on the record.</p>
+            <EmptyLine>{guided ? 'No fix is stored on this record yet.' : 'No CAPA stored on the record.'}</EmptyLine>
           ) : (
             <ul className="capa">
               {capa.map((item, index) => (

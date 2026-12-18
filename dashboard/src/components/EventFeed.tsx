@@ -1,14 +1,18 @@
 import { useRef } from 'react'
 import { formatCount, formatTime } from '../lib/format'
-import type { Deviation, Reading, Zone } from '../lib/types'
+import { useViewMode } from '../lib/view-mode'
+import type { Deviation, Limit, Reading, Zone } from '../lib/types'
+import { deviationHeadline, zoneShortName, type MarkStatus } from '../lib/voice'
 import { gsap, useGSAP } from './gsap'
-import { StatusMark } from './StatusMark'
+import { EmptyLine } from './StatePlate'
+import { StatusPill } from './StatusPill'
 
 type FeedItem = {
   id: string
   at: string
   text: string
   tone: 'ok' | 'alert' | 'action' | 'info'
+  status?: MarkStatus
   deviationId?: string
 }
 
@@ -16,20 +20,22 @@ export function EventFeed({
   readings,
   deviations,
   zones,
+  limits,
   flashId,
   onOpen,
 }: {
   readings: Reading[]
   deviations: Deviation[]
   zones: Zone[]
+  limits: Limit[]
   flashId: string | null
   onOpen: (id: string) => void
 }) {
   const listRef = useRef<HTMLOListElement>(null)
   const known = useRef<Set<string>>(new Set())
   const primed = useRef(false)
-  const names = new Map(zones.map((zone) => [zone.id, zone.name]))
-  const items = buildFeed(readings, deviations, names).slice(0, 12)
+  const { guided } = useViewMode()
+  const items = buildFeed(readings, deviations, zones, limits, guided).slice(0, 12)
   const itemKey = items.map((item) => item.id).join('|')
 
   useGSAP(() => {
@@ -71,10 +77,12 @@ export function EventFeed({
   return (
     <section className="plate feed-plate" aria-labelledby="feed-title">
       <header className="plate-head">
-        <h2 id="feed-title">Live events</h2>
+        <h2 id="feed-title">{guided ? 'What just happened' : 'Live events'}</h2>
       </header>
       {items.length === 0 ? (
-        <p className="empty">Readings and deviations show up here as they are written.</p>
+        <EmptyLine>
+          {guided ? 'Air checks and investigations show up here as they are saved.' : 'Readings and deviations show up here as they are written.'}
+        </EmptyLine>
       ) : (
         <ol className="feed" ref={listRef} aria-live="polite">
           {items.map((item) => {
@@ -82,9 +90,7 @@ export function EventFeed({
               <>
                 <time dateTime={item.at}>{formatTime(item.at)}</time>
                 <span className={`feed-text tone-${item.tone}`}>
-                  {item.tone === 'ok' || item.tone === 'alert' || item.tone === 'action' ? (
-                    <StatusMark status={item.tone === 'ok' ? 'OK' : item.tone === 'alert' ? 'ALERT' : 'ACTION'} />
-                  ) : null}
+                  {item.status ? <StatusPill status={item.status} /> : null}
                   {item.text}
                 </span>
               </>
@@ -107,20 +113,32 @@ export function EventFeed({
   )
 }
 
-function buildFeed(readings: Reading[], deviations: Deviation[], names: Map<string, string>): FeedItem[] {
-  const readingItems: FeedItem[] = readings.slice(0, 40).map((reading) => ({
-    id: `reading-${reading.id}`,
-    at: reading.taken_at,
-    tone: reading.status.toLowerCase() as FeedItem['tone'],
-    text: `${reading.status} ${names.get(reading.zone_id) ?? reading.zone_id} ${formatCount(reading.um_0_5)} /m³`,
-  }))
-  const deviationItems: FeedItem[] = deviations.map((deviation) => ({
-    id: `deviation-${deviation.id}`,
-    at: deviation.signed_at ?? deviation.created_at,
-    tone: 'info',
-    deviationId: deviation.id,
-    text: deviationLabel(deviation),
-  }))
+function buildFeed(readings: Reading[], deviations: Deviation[], zones: Zone[], limits: Limit[], guided: boolean): FeedItem[] {
+  const names = new Map(zones.map((zone) => [zone.id, zone.name]))
+  const readingItems: FeedItem[] = readings.slice(0, 40).map((reading) => {
+    const zone = zones.find((item) => item.id === reading.zone_id)
+    const name = guided ? zoneShortName(zone, reading.zone_id) : (names.get(reading.zone_id) ?? reading.zone_id)
+    return {
+      id: `reading-${reading.id}`,
+      at: reading.taken_at,
+      tone: reading.status.toLowerCase() as FeedItem['tone'],
+      status: reading.status,
+      text: guided ? `${name}: ${formatCount(reading.um_0_5)} particles` : `${name} ${formatCount(reading.um_0_5)} /m³`,
+    }
+  })
+  const deviationItems: FeedItem[] = deviations.map((deviation) => {
+    const zone = zones.find((item) => item.id === deviation.zone_id)
+    const reading = readings.find((item) => item.id === deviation.reading_id)
+    const limit = limits.find((item) => item.grade === zone?.grade)
+    return {
+      id: `deviation-${deviation.id}`,
+      at: deviation.signed_at ?? deviation.created_at,
+      tone: 'info' as const,
+      status: deviation.status,
+      deviationId: deviation.id,
+      text: guided ? deviationHeadline(deviation, zone, reading, limit) : deviationLabel(deviation),
+    }
+  })
   return [...readingItems, ...deviationItems].sort((a, b) => (a.at < b.at ? 1 : -1))
 }
 

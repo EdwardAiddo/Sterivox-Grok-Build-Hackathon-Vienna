@@ -1,7 +1,18 @@
-import { Check, OctagonAlert, TriangleAlert } from 'lucide-react'
-import type { ReadingStatus } from '../lib/types'
+import { BadgeCheck, Check, Clock, FileText, OctagonAlert, Search, TriangleAlert, XCircle } from 'lucide-react'
+import type { MarkStatus } from '../lib/voice'
 
-export function StatusMark({ status }: { status: ReadingStatus }) {
-  const Icon = status === 'ACTION' ? OctagonAlert : status === 'ALERT' ? TriangleAlert : Check
+const ICONS = {
+  OK: Check,
+  ALERT: TriangleAlert,
+  ACTION: OctagonAlert,
+  open: Search,
+  draft_ready: FileText,
+  approved: BadgeCheck,
+  rejected: XCircle,
+  waiting: Clock,
+} as const
+
+export function StatusMark({ status }: { status: MarkStatus }) {
+  const Icon = ICONS[status]
   return <Icon className="mark" aria-hidden="true" strokeWidth={2.25} />
 }
