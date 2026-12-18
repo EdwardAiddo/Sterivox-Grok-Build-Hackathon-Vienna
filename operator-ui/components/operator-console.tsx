@@ -55,7 +55,7 @@ export function OperatorConsole() {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [noiseFilter, setNoiseFilter] = useState<'on' | 'off' | 'unsupported'>('on');
-  const [holdToTalk, setHoldToTalk] = useState(false);
+  const [holdToTalk, setHoldToTalk] = useState(true);
   const [talking, setTalking] = useState(false);
   const krispRef = useRef<{ setEnabled: (on: boolean) => Promise<boolean | undefined> } | null>(null);
   const [mode, setMode] = useState<Guidance>('guided');
@@ -214,6 +214,7 @@ export function OperatorConsole() {
       await mic.restartTrack(constraints).catch(() => undefined);
     }
     if (!mic) return;
+    if (holdToTalk) await mic.mute();
     try {
       const { KrispNoiseFilter, isKrispNoiseFilterSupported } = await import('@livekit/krisp-noise-filter');
       if (!isKrispNoiseFilterSupported()) {
@@ -228,7 +229,7 @@ export function OperatorConsole() {
       console.warn('noise filter not available', error instanceof Error ? error.message : error);
       setNoiseFilter('unsupported');
     }
-    if (holdToTalk) await mic.mute();
+    if (holdToTalk && !latched.current && !pressAt.current) await mic.mute();
   }
 
   async function toggleNoiseFilter() {
