@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
-import '@fontsource/atkinson-hyperlegible/400.css';
-import '@fontsource/atkinson-hyperlegible/700.css';
+import '@fontsource/instrument-sans/400.css';
+import '@fontsource/instrument-sans/500.css';
+import '@fontsource/instrument-sans/600.css';
+import '@fontsource/jetbrains-mono/500.css';
 import './operator.css';
 
 export const metadata: Metadata = {
@@ -11,7 +13,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#13241f',
+  themeColor: '#F4F2EE',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

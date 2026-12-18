@@ -9,10 +9,12 @@
     "token-server": "node token-server.mjs"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@fontsource/instrument-sans": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "@gsap/react": "^2.1.2",
     "@livekit/components-react": "^2.9.24",
     "@livekit/krisp-noise-filter": "^0.4.6",
+    "figma-squircle": "^1.1.0",
     "gsap": "^3.13.0",
     "livekit-client": "^2.22.2",
     "livekit-server-sdk": "^2.18.0",
