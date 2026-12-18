@@ -1,15 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useGSAP } from '@gsap/react';
 import {
   BarVisualizer,
   RoomAudioRenderer,
   SessionProvider,
   useLocalParticipant,
+  useParticipants,
   useSession,
+  useTracks,
   useTranscriptions,
   useVoiceAssistant,
+  VideoTrack,
 } from '@livekit/components-react';
 import gsap from 'gsap';
 import {
@@ -20,22 +23,22 @@ import {
   type LocalVideoTrack,
 } from 'livekit-client';
 import { TokenSource } from 'livekit-client';
-import { latestReading, type ReadingResult, type ReadingVerdict } from '@/lib/reading-result';
+import { latestReading } from '@/lib/reading-result';
+import {
+  alertLineId,
+  deriveSessionVisual,
+  formatCountdown,
+  hintFor,
+  REMEASURE_SECONDS,
+  stateTitle,
+  type Guidance,
+  type SessionVisual,
+  type SpokenLine,
+} from '@/lib/session-visual';
 
 gsap.registerPlugin(useGSAP);
 
-const STATE_WORD: Record<string, string> = {
-  disconnected: 'Quiet',
-  connecting: 'Joining',
-  initializing: 'Joining',
-  listening: 'Listening',
-  thinking: 'Thinking',
-  speaking: 'Speaking',
-};
-
-function prefersStillMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
+const MODE_KEY = 'sterivox-view-mode';
 
 export function OperatorConsole() {
   const tokenSource = useMemo(() => TokenSource.endpoint('/api/token'), []);
@@ -47,6 +50,7 @@ export function OperatorConsole() {
   const [pending, setPending] = useState<'start' | 'end' | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [mode, setMode] = useState<Guidance>('guided');
 
   const phase =
     session.connectionState === ConnectionState.Connected ||
@@ -57,17 +61,23 @@ export function OperatorConsole() {
         ? 'starting'
         : 'idle';
 
-  useGSAP(
-    () => {
-      if (prefersStillMotion()) return;
-      gsap.fromTo(
-        '.motion-state',
-        { y: 14, opacity: 0.55 },
-        { y: 0, opacity: 1, duration: 0.42, ease: 'power3.out', stagger: 0.05, overwrite: 'auto' },
-      );
-    },
-    { dependencies: [phase], scope: rootRef, revertOnUpdate: true },
-  );
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(MODE_KEY);
+      if (stored === 'guided' || stored === 'expert') setMode(stored);
+    } catch {
+      // Storage can be blocked. Guided stays on for this visit.
+    }
+  }, []);
+
+  function chooseMode(next: Guidance) {
+    setMode(next);
+    try {
+      window.localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // The choice still applies until reload.
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -204,33 +214,22 @@ export function OperatorConsole() {
 
   return (
     <SessionProvider session={session}>
+      <a className="skip" href="#session-controls">Skip to session controls</a>
       <section className="console" ref={rootRef} aria-label="Sterivox operator console">
         <header className="mast">
-          <h1>Sterivox</h1>
-          <p className="place">Fill Suite 2</p>
+          <div className="brand-block">
+            <h1>Sterivox</h1>
+            <p className="place">Fill Suite 2</p>
+          </div>
+          <ModeSwitch mode={mode} onSelect={chooseMode} />
         </header>
 
-        <div className="stage motion-state">
-          <div className="preview">
-            {camError ? (
-              <p className="cam-error" role="alert">{camError}</p>
-            ) : (
-              <>
-                <video ref={videoRef} autoPlay muted playsInline aria-label="Camera preview" />
-                <div className="finder">
-                  <span className="bracket tl" />
-                  <span className="bracket tr" />
-                  <span className="bracket bl" />
-                  <span className="bracket br" />
-                  <p className="finder-label">Hold the counter here</p>
-                </div>
-              </>
-            )}
-          </div>
-          <LiveRail />
+        <div className="stage">
+          <CameraWell videoRef={videoRef} camError={camError} />
+          <SessionFace phase={phase} sharing={sharing} mode={mode} />
         </div>
 
-        <div className="action-bar motion-state">
+        <div className="action-bar" id="session-controls">
           {sessionError ? (
             <p className="session-error" role="alert">{sessionError}</p>
           ) : null}
@@ -262,11 +261,111 @@ export function OperatorConsole() {
   );
 }
 
-function LiveRail() {
+function ModeSwitch({ mode, onSelect }: { mode: Guidance; onSelect: (mode: Guidance) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+
+  useGSAP(() => {
+    const track = root.current;
+    const marker = thumb.current;
+    if (!track || !marker) return;
+    const pad = Number.parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    const travel = Math.max(0, track.clientWidth - pad * 2 - marker.offsetWidth);
+    const mm = gsap.matchMedia();
+    mm.add(
+      {
+        reduce: '(prefers-reduced-motion: reduce)',
+        motion: '(prefers-reduced-motion: no-preference)',
+      },
+      (context) => {
+        gsap.to(marker, {
+          x: mode === 'expert' ? travel : 0,
+          duration: context.conditions?.reduce ? 0 : 0.38,
+          ease: 'power3.out',
+          overwrite: 'auto',
+        });
+      },
+    );
+    return () => mm.revert();
+  }, { scope: root, dependencies: [mode] });
+
+  return (
+    <div ref={root} className="mode-switch" role="group" aria-label="How the suite is explained">
+      <span ref={thumb} className="mode-thumb" aria-hidden="true" />
+      <button type="button" aria-pressed={mode === 'guided'} onClick={() => onSelect('guided')}>
+        Guided
+      </button>
+      <button type="button" aria-pressed={mode === 'expert'} onClick={() => onSelect('expert')}>
+        Expert
+      </button>
+    </div>
+  );
+}
+
+function CameraWell({
+  videoRef,
+  camError,
+}: {
+  videoRef: RefObject<HTMLVideoElement | null>;
+  camError: string | null;
+}) {
+  const people = useParticipants();
+  const cameras = useTracks([Track.Source.Camera], { onlySubscribed: true });
+  const qa = people.find((person) => !person.isLocal && person.identity.toLowerCase().startsWith('qa-'));
+  const qaCamera = cameras.find((track) => track.participant.identity.toLowerCase().startsWith('qa-'));
+
+  return (
+    <div className="preview" data-qa={qa ? 'true' : 'false'}>
+      <div className="preview-pane">
+        {camError ? (
+          <p className="cam-error" role="alert">{camError}</p>
+        ) : (
+          <>
+            <video ref={videoRef} autoPlay muted playsInline aria-label="Camera preview" />
+            <div className="finder">
+              <div className="finder-marks" aria-hidden="true">
+                <span className="bracket tl" />
+                <span className="bracket tr" />
+                <span className="bracket bl" />
+                <span className="bracket br" />
+                <span className="reticle" />
+              </div>
+              <p className="finder-label">Hold the counter here</p>
+            </div>
+          </>
+        )}
+      </div>
+      {qa ? (
+        <div className="preview-pane qa-pane">
+          {qaCamera ? (
+            <VideoTrack trackRef={qaCamera} muted playsInline />
+          ) : (
+            <p className="cam-error">QA camera is opening</p>
+          )}
+          <p className="qa-name">QA</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SessionFace({
+  phase,
+  sharing,
+  mode,
+}: {
+  phase: 'idle' | 'starting' | 'live';
+  sharing: boolean;
+  mode: Guidance;
+}) {
   const { state, audioTrack } = useVoiceAssistant();
   const transcriptions = useTranscriptions();
   const { localParticipant } = useLocalParticipant();
+  const qaPresent = useParticipants().some(
+    (person) => !person.isLocal && person.identity.toLowerCase().startsWith('qa-'),
+  );
   const logRef = useRef<HTMLDivElement>(null);
+  const plateRef = useRef<HTMLDivElement>(null);
 
   const lines = useMemo(() => {
     return [...transcriptions]
@@ -274,12 +373,46 @@ function LiveRail() {
       .sort((a, b) => Number(a.streamInfo.timestamp) - Number(b.streamInfo.timestamp));
   }, [transcriptions]);
 
-  const result = useMemo(() => {
-    const agentLines = lines
-      .filter((line) => line.participantInfo.identity !== localParticipant.identity)
-      .map((line) => line.text);
-    return latestReading(agentLines);
+  const spoken = useMemo<SpokenLine[]>(() => {
+    return lines.map((line) => ({
+      id: line.streamInfo.id,
+      mine: line.participantInfo.identity === localParticipant.identity,
+      text: line.text,
+    }));
   }, [lines, localParticipant.identity]);
+
+  const visual = deriveSessionVisual({
+    phase,
+    voice: state,
+    lines: spoken,
+    qaPresent,
+    sharing,
+  });
+
+  const result = useMemo(() => {
+    return latestReading(spoken.filter((line) => !line.mine).map((line) => line.text));
+  }, [spoken]);
+
+  const anchor = alertLineId(spoken);
+  const [alertFor, setAlertFor] = useState<string | null>(null);
+  const [alertStart, setAlertStart] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!anchor || anchor === alertFor) return;
+    setAlertFor(anchor);
+    setAlertStart(Date.now());
+  }, [anchor, alertFor]);
+
+  useEffect(() => {
+    if (visual !== 'alert' || alertStart == null) return;
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [visual, alertStart]);
+
+  const remaining = alertStart == null
+    ? REMEASURE_SECONDS
+    : Math.max(0, REMEASURE_SECONDS - Math.floor((now - alertStart) / 1000));
 
   useEffect(() => {
     const el = logRef.current;
@@ -287,26 +420,96 @@ function LiveRail() {
     el.scrollTop = el.scrollHeight;
   }, [lines]);
 
-  const word = state ? STATE_WORD[state] ?? 'Quiet' : 'Quiet';
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia();
+      mm.add(
+        {
+          reduce: '(prefers-reduced-motion: reduce)',
+          motion: '(prefers-reduced-motion: no-preference)',
+        },
+        (context) => {
+          const reduce = Boolean(context.conditions?.reduce);
+          gsap.fromTo(
+            '.state-ink',
+            { y: reduce ? 0 : 24, autoAlpha: reduce ? 1 : 0, filter: reduce ? 'blur(0px)' : 'blur(8px)' },
+            {
+              y: 0,
+              autoAlpha: 1,
+              filter: 'blur(0px)',
+              duration: reduce ? 0 : 0.46,
+              ease: 'power3.out',
+              overwrite: 'auto',
+            },
+          );
+          if (!reduce && visual === 'connecting') {
+            gsap.fromTo(
+              '.wait-mark',
+              { autoAlpha: 1 },
+              { autoAlpha: 0.3, duration: 0.7, stagger: 0.14, yoyo: true, repeat: -1, ease: 'sine.inOut' },
+            );
+          }
+        },
+      );
+      return () => mm.revert();
+    },
+    { dependencies: [visual], scope: plateRef, revertOnUpdate: true },
+  );
+
+  const title = stateTitle(visual);
+  const urgent = visual === 'action' || visual === 'qa';
 
   return (
-    <div className="rail">
-      <StatusBanner result={result} />
-      <div className="voice" aria-hidden={false}>
-        <p className="voice-state">{word}</p>
-        <BarVisualizer
-          state={state}
-          trackRef={audioTrack}
-          barCount={7}
-          options={{ minHeight: 46, maxHeight: 100 }}
-          className="voice-bars"
-        />
-      </div>
-      <div className="transcript" ref={logRef} role="log" aria-label="Transcript" aria-live="polite">
-        {lines.length === 0 ? (
-          <p className="transcript-empty">Say particle count, then hold the counter in the frame.</p>
-        ) : (
-          lines.map((line) => {
+    <div
+      className="state"
+      ref={plateRef}
+      data-visual={visual}
+      data-log={lines.length === 0 ? 'off' : 'on'}
+      role="status"
+      aria-live={urgent ? 'assertive' : 'polite'}
+    >
+      <div className="state-ink">
+        {visual === 'connecting' ? (
+          <p className="wait-row" aria-hidden="true">
+            <span className="wait-mark" />
+            <span className="wait-mark" />
+            <span className="wait-mark" />
+          </p>
+        ) : null}
+        {visual === 'looking' ? (
+          <svg className="state-mark" viewBox="0 0 160 120" aria-hidden="true">
+            <path d="M8 40 V14 H34 M126 14 H152 V40 M152 80 V106 H126 M34 106 H8 V80" fill="none" stroke="currentColor" strokeWidth="8" />
+          </svg>
+        ) : null}
+        {visual === 'checking' ? (
+          <svg className="state-mark" viewBox="0 0 160 88" aria-hidden="true">
+            <path d="M8 16 H152 M8 44 H108 M8 72 H64" fill="none" stroke="currentColor" strokeWidth="8" />
+          </svg>
+        ) : null}
+        <p className="state-word">{title}</p>
+        {visual === 'ok' ? <p className="state-detail">Within limits</p> : null}
+        {visual === 'alert' ? (
+          <p className="state-count">{remaining === 0 ? 'Re-measure now' : `Re-measure in ${formatCountdown(remaining)}`}</p>
+        ) : null}
+        {visual === 'action' ? (
+          <>
+            <p className="state-id">{result?.deviationId || 'Deviation number coming'}</p>
+            <p className="state-detail">QA notified</p>
+          </>
+        ) : null}
+        {visual === 'qa' ? <p className="state-detail">QA is in the room</p> : null}
+        {visual === 'listening' ? (
+          <BarVisualizer
+            state={state}
+            trackRef={audioTrack}
+            barCount={7}
+            options={{ minHeight: 28, maxHeight: 100 }}
+            className="voice-bars"
+          />
+        ) : null}
+        {mode === 'guided' ? <p className="hint">{hintFor(visual)}</p> : null}
+        <div className="transcript" ref={logRef} role="log" aria-label="Transcript">
+          {lines.map((line) => {
             const operator = line.participantInfo.identity === localParticipant.identity;
             return (
               <p className={operator ? 'line operator' : 'line'} key={line.streamInfo.id}>
@@ -315,64 +518,8 @@ function LiveRail() {
                 {line.text}
               </p>
             );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StatusBanner({ result }: { result: ReadingResult | null }) {
-  const scope = useRef<HTMLDivElement>(null);
-  const verdict: ReadingVerdict | 'idle' = result?.verdict ?? 'idle';
-  const deviationId = result?.deviationId ?? '';
-
-  useGSAP(
-    () => {
-      if (prefersStillMotion()) return;
-      gsap.fromTo(
-        '.banner-ink',
-        { y: 18, filter: 'blur(8px)', opacity: 0 },
-        { y: 0, filter: 'blur(0px)', opacity: 1, duration: 0.48, ease: 'power3.out', overwrite: 'auto' },
-      );
-    },
-    { dependencies: [verdict, deviationId], scope, revertOnUpdate: true },
-  );
-
-  const word = verdict === 'ok'
-    ? 'OK'
-    : verdict === 'alert'
-      ? 'ALERT'
-      : verdict === 'action'
-        ? 'ACTION'
-        : 'Waiting';
-
-  const detail = verdict === 'ok'
-    ? 'Within limits'
-    : verdict === 'alert'
-      ? 'Above the alert limit'
-      : verdict === 'action'
-        ? null
-        : 'No reading yet';
-
-  return (
-    <div
-      className="banner"
-      ref={scope}
-      data-verdict={verdict}
-      role="status"
-      aria-live={verdict === 'action' ? 'assertive' : 'polite'}
-    >
-      <div className="banner-ink">
-        <p className="banner-word">{word}</p>
-        {verdict === 'action' ? (
-          <>
-            <p className="banner-id">{deviationId || 'Deviation number coming'}</p>
-            <p className="banner-detail">QA notified – QA can join</p>
-          </>
-        ) : (
-          <p className="banner-detail">{detail}</p>
-        )}
+          })}
+        </div>
       </div>
     </div>
   );
