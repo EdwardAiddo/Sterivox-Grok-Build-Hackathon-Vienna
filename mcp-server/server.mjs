@@ -4,6 +4,7 @@ import express from "express";
 import { config as loadEnv } from "dotenv";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { Daytona } from "@daytona/sdk";
@@ -33,6 +34,69 @@ function cleanSecret(raw) {
 function flagOn(name) {
   const v = (process.env[name] ?? "").trim().toLowerCase();
   return v === "1" || v === "true" || v === "yes" || v === "on";
+}
+
+// A feature runs when its flag is true, or when no flag is set and its API key is present.
+// Set the flag to false to switch it off.
+function featureOn(flags, keyName) {
+  for (const name of flags) {
+    if ((process.env[name] ?? "").trim() !== "") return flagOn(name);
+  }
+  return Boolean(cleanSecret(process.env[keyName]));
+}
+const analysisOn = () => featureOn(["DAYTONA_ENABLED", "ENABLE_RUN_ANALYSIS"], "DAYTONA_API_KEY");
+const refsOn = () => featureOn(["OLOSTEP_ENABLED", "ENABLE_FIND_REGULATORY_REFS"], "OLOSTEP_API_KEY");
+const EXTERNAL_TIMEOUT_MS = 40_000;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function notAvailable(tool, reason) {
+  return textResult({ tool, available: false, detail: "not available", reason });
+}
+
+// --- Audit hash chain: hash = sha256(prev_hash + canonical JSON of payload).
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+const GENESIS = "GENESIS";
+const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+const chainHash = (prevHash, payload) => sha256(`${prevHash ?? GENESIS}${canonical(payload)}`);
+
+async function appendAudit(client, eventType, payload) {
+  const last = await client.from("audit_log").select("hash").order("id", { ascending: false }).limit(1).maybeSingle();
+  if (last.error) throw last.error;
+  const prevHash = last.data?.hash ?? GENESIS;
+  const hash = chainHash(prevHash, payload);
+  const ins = await client.from("audit_log").insert({ event_type: eventType, payload, prev_hash: prevHash, hash }).select("id, hash").single();
+  if (ins.error) throw ins.error;
+  return ins.data;
+}
+
+async function verifyChain(client) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const page = await client.from("audit_log").select("id, event_type, payload, prev_hash, hash").order("id", { ascending: true }).range(from, from + 999);
+    if (page.error) throw page.error;
+    rows.push(...(page.data ?? []));
+    if ((page.data ?? []).length < 1000) break;
+  }
+  let prev = GENESIS;
+  for (const row of rows) {
+    if ((row.prev_hash ?? GENESIS) !== prev) return { valid: false, entries: rows.length, broken_at_id: row.id, reason: "prev_hash does not match the previous entry" };
+    if (chainHash(prev, row.payload) !== row.hash) return { valid: false, entries: rows.length, broken_at_id: row.id, reason: "hash does not match payload (entry was altered)" };
+    prev = row.hash;
+  }
+  return { valid: true, entries: rows.length, head_hash: rows.length ? prev : null };
 }
 
 function safeError(err) {
@@ -203,7 +267,20 @@ function buildServer() {
         .maybeSingle();
       if (updated.error) throw updated.error;
       if (!updated.data) return textResult({ error: `No deviation ${deviation_id}` }, true);
+      let audit = null;
+      try {
+        audit = await appendAudit(client, "report_saved", {
+          deviation_id,
+          status: "draft_ready",
+          report_sha256: sha256(report_markdown),
+          batch_decision: batch_decision_recommendation,
+          at: new Date().toISOString(),
+        });
+      } catch (auditErr) {
+        console.log("audit append failed", safeError(auditErr));
+      }
       return textResult({
+        audit_entry: audit ? { id: audit.id, hash: audit.hash } : "not recorded",
         id: updated.data.id,
         status: updated.data.status,
         batch_decision: updated.data.batch_decision,
@@ -218,85 +295,95 @@ function buildServer() {
   });
 
   server.registerTool("run_analysis", {
-    description: "Daytona sandbox analysis of recent particle readings for a zone: baseline mean, last point vs baseline, and a text trend. Stub unless ENABLE_RUN_ANALYSIS is true.",
+    description: "Daytona sandbox statistics for a zone's recent readings (>=0.5 um): baseline mean and std of the OK readings, last reading, excursion factor (last / baseline mean), z-score, sparkline trend. Returns available:false if Daytona is off or fails.",
     inputSchema: {
       zone_id: z.string().min(1).describe("Zone id, e.g. FL-02-needle"),
       hours: z.number().positive().max(168).default(2).describe("Hours of readings to analyse (default 2)"),
     },
   }, async ({ zone_id, hours }) => {
     const windowHours = hours ?? 2;
-    if (!flagOn("ENABLE_RUN_ANALYSIS")) {
-      console.log("tool call → run_analysis skipped (flag off)", { zone_id, hours: windowHours });
-      return textResult({
-        enabled: false,
-        tool: "run_analysis",
-        detail: "not available",
-        reason: "ENABLE_RUN_ANALYSIS is off. Daytona is not called.",
-      });
+    if (!analysisOn()) {
+      console.log("tool call → run_analysis skipped (off)", { zone_id, hours: windowHours });
+      return notAvailable("run_analysis", "Daytona analysis is switched off (DAYTONA_ENABLED=false or no DAYTONA_API_KEY).");
     }
     try {
       console.log("tool call → run_analysis", { zone_id, hours: windowHours });
-      const key = cleanSecret(process.env.DAYTONA_API_KEY);
-      if (!key) throw new Error("DAYTONA_API_KEY is missing");
       const client = requireDb();
       const since = new Date(Date.now() - windowHours * 3600_000).toISOString();
       const [zoneRes, readingsRes] = await Promise.all([
         client.from("zones").select("id, grade").eq("id", zone_id).maybeSingle(),
-        client.from("readings").select("um_0_5, taken_at").eq("zone_id", zone_id).gte("taken_at", since).order("taken_at", { ascending: true }).limit(500),
+        client.from("readings").select("um_0_5, status, taken_at").eq("zone_id", zone_id).gte("taken_at", since).order("taken_at", { ascending: true }).limit(500),
       ]);
       if (zoneRes.error) throw zoneRes.error;
       if (readingsRes.error) throw readingsRes.error;
       if (!zoneRes.data) return textResult({ error: `No zone ${zone_id}` }, true);
-      const points = readingsRes.data ?? [];
-      if (!points.length) {
-        return textResult({ enabled: true, zone_id, hours: windowHours, readings: 0, detail: "not available" });
-      }
-      let actionLimit = null;
+      const points = (readingsRes.data ?? [])
+        .map((p) => ({ v: Number(p.um_0_5), s: p.status }))
+        .filter((p) => Number.isFinite(p.v));
+      if (!points.length) return notAvailable("run_analysis", `No readings for ${zone_id} in the last ${windowHours} h.`);
+      let limits = null;
       if (zoneRes.data.grade) {
-        const limitsRes = await client.from("limits").select("action_0_5um").eq("grade", zoneRes.data.grade).maybeSingle();
+        const limitsRes = await client.from("limits").select("alert_0_5um, action_0_5um").eq("grade", zoneRes.data.grade).maybeSingle();
         if (limitsRes.error) throw limitsRes.error;
-        actionLimit = limitsRes.data?.action_0_5um ?? null;
+        limits = limitsRes.data;
       }
-      const series = points.map((p) => Number(p.um_0_5)).filter((n) => Number.isFinite(n));
-      const analysis = await runDaytonaAnalysis(key, series, actionLimit);
-      return textResult({ enabled: true, zone_id, hours: windowHours, grade: zoneRes.data.grade, readings: series.length, ...analysis });
+      const analysis = await withTimeout(
+        runDaytonaAnalysis(cleanSecret(process.env.DAYTONA_API_KEY), points, limits),
+        EXTERNAL_TIMEOUT_MS, "Daytona",
+      );
+      return textResult({ available: true, computed_in: "Daytona sandbox", zone_id, hours: windowHours, grade: zoneRes.data.grade, ...analysis });
     } catch (err) {
       console.log("tool call → run_analysis failed", safeError(err));
-      return textResult({ error: safeError(err) }, true);
+      return notAvailable("run_analysis", safeError(err));
     }
   });
 
   server.registerTool("find_regulatory_refs", {
-    description: "Look up 1–2 EU GMP references for a question via Olostep. Stub unless ENABLE_FIND_REGULATORY_REFS is true.",
-    inputSchema: { question: z.string().min(1).describe("Regulatory question, e.g. Annex 1 particle limit for Grade A in operation") },
+    description: "Search official EU GMP / Annex 1 references for a question via Olostep. Returns up to 3 references (title, url, snippet). Returns available:false if Olostep is off or fails.",
+    inputSchema: { question: z.string().min(1).describe("Regulatory question, e.g. Annex 1 Grade A particle monitoring during interventions") },
   }, async ({ question }) => {
-    if (!flagOn("ENABLE_FIND_REGULATORY_REFS")) {
-      console.log("tool call → find_regulatory_refs skipped (flag off)");
-      return textResult({
-        enabled: false,
-        tool: "find_regulatory_refs",
-        detail: "not available",
-        reason: "ENABLE_FIND_REGULATORY_REFS is off. Olostep is not called.",
-      });
+    if (!refsOn()) {
+      console.log("tool call → find_regulatory_refs skipped (off)");
+      return notAvailable("find_regulatory_refs", "Olostep lookup is switched off (OLOSTEP_ENABLED=false or no OLOSTEP_API_KEY).");
     }
     try {
       console.log("tool call → find_regulatory_refs");
       const key = cleanSecret(process.env.OLOSTEP_API_KEY);
-      if (!key) throw new Error("OLOSTEP_API_KEY is missing");
-      const res = await fetch("https://api.olostep.com/v1/answers", {
+      const ctrl = new AbortController();
+      const res = await withTimeout(fetch("https://api.olostep.com/v1/answers", {
         method: "POST",
+        signal: ctrl.signal,
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          task: question,
-          json_format: { answer: "", source_document: "", source_url: "" },
+          task: `${question}\nGive up to 3 official references (EudraLex Volume 4 / EU GMP Annex 1 2022, PIC/S, EMA). Prefer health.ec.europa.eu, ema.europa.eu, picscheme.org.`,
+          json_format: { references: [{ title: "", url: "", snippet: "" }] },
         }),
-      });
+      }), EXTERNAL_TIMEOUT_MS, "Olostep").catch((e) => { ctrl.abort(); throw e; });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`Olostep HTTP ${res.status}`);
-      const result = body.result ?? body;
-      return textResult({ enabled: true, result });
+      let parsed = body.result?.json_content ?? {};
+      if (typeof parsed === "string") parsed = JSON.parse(parsed || "{}");
+      const references = (parsed.references ?? [])
+        .filter((r) => r && r.url)
+        .slice(0, 3)
+        .map((r) => ({ title: String(r.title ?? ""), url: String(r.url), snippet: String(r.snippet ?? "").slice(0, 400) }));
+      if (!references.length) return notAvailable("find_regulatory_refs", "Olostep returned no references.");
+      return textResult({ available: true, source: "Olostep", references, searched_sources: (body.result?.sources ?? []).slice(0, 5) });
     } catch (err) {
       console.log("tool call → find_regulatory_refs failed", safeError(err));
+      return notAvailable("find_regulatory_refs", safeError(err));
+    }
+  });
+
+  server.registerTool("verify_audit_chain", {
+    description: "Recompute the audit_log hash chain (sha256 of prev_hash + canonical JSON payload) and report whether any entry was altered.",
+    inputSchema: {},
+  }, async () => {
+    try {
+      console.log("tool call → verify_audit_chain");
+      return textResult(await verifyChain(requireDb()));
+    } catch (err) {
+      console.log("tool call → verify_audit_chain failed", safeError(err));
       return textResult({ error: safeError(err) }, true);
     }
   });
@@ -304,37 +391,50 @@ function buildServer() {
   return server;
 }
 
-async function runDaytonaAnalysis(apiKey, series, actionLimit) {
+async function runDaytonaAnalysis(apiKey, points, limits) {
   const daytona = new Daytona({ apiKey });
-  const sandbox = await daytona.v0.create({ language: "python" });
+  let sandbox;
   const code = `
-import json
-values = ${JSON.stringify(series)}
-limit = ${actionLimit === null || actionLimit === undefined ? "None" : JSON.stringify(Number(actionLimit))}
-baseline = values[:-1] if len(values) > 1 else values
-mean = (sum(baseline) / len(baseline)) if baseline else 0
-last = values[-1] if values else None
-ratio = (last / mean) if mean else None
-chars = "▁▂▃▄▅▆▇█"
-lo, hi = (min(values), max(values)) if values else (0, 1)
+import json, statistics
+pts = ${JSON.stringify(points)}
+limits = json.loads(${JSON.stringify(JSON.stringify(limits ?? {}))})
+values = [p["v"] for p in pts]
+last = values[-1]
+ok = [p["v"] for p in pts[:-1] if p["s"] == "OK"]
+basis = "OK readings before the last one"
+if not ok:
+    ok = values[:-1]
+    basis = "all readings before the last one (no OK readings in window)"
+mean = statistics.mean(ok) if ok else None
+std = statistics.pstdev(ok) if len(ok) > 1 else 0.0 if ok else None
+factor = round(last / mean, 2) if mean else None
+z = round((last - mean) / std, 1) if (mean is not None and std) else None
+chars = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
+lo, hi = min(values), max(values)
 span = (hi - lo) or 1
-trend = "".join(chars[min(7, int((v - lo) / span * 7))] for v in values)
+action = limits.get("action_0_5um")
 print(json.dumps({
-  "baseline_mean": round(mean, 1),
+  "readings": len(values),
+  "baseline_basis": basis,
+  "baseline_n": len(ok),
+  "baseline_mean": round(mean, 1) if mean is not None else None,
+  "baseline_std": round(std, 1) if std is not None else None,
   "last": last,
-  "times_baseline": round(ratio, 2) if ratio is not None else None,
-  "action_limit": limit,
-  "over_action_limit": (last > limit) if (last is not None and limit is not None) else None,
-  "trend": trend,
+  "excursion_factor": factor,
+  "z_score": z,
+  "action_limit": action,
+  "pct_over_action": round((last - action) / action * 100, 1) if action else None,
+  "trend": "".join(chars[min(7, int((v - lo) / span * 7))] for v in values),
 }))
 `.trim();
   try {
+    sandbox = await daytona.v0.create({ language: "python" });
     const res = await sandbox.process.codeRun(code);
     if (res.exitCode !== 0) throw new Error(res.result || `sandbox exit ${res.exitCode}`);
     const line = String(res.result ?? "").trim().split("\n").filter(Boolean).pop();
     return JSON.parse(line);
   } finally {
-    await sandbox.delete().catch(() => {});
+    if (sandbox) await sandbox.delete().catch(() => {});
     await daytona.close().catch(() => {});
   }
 }
@@ -345,8 +445,8 @@ app.get("/health", (_req, res) => res.json({
   ok: true,
   readings_logged: readingLog.length,
   supabase: Boolean(db),
-  run_analysis: flagOn("ENABLE_RUN_ANALYSIS"),
-  find_regulatory_refs: flagOn("ENABLE_FIND_REGULATORY_REFS"),
+  run_analysis: analysisOn(),
+  find_regulatory_refs: refsOn(),
 }));
 
 app.post("/mcp", async (req, res) => {
@@ -369,7 +469,7 @@ const port = Number(process.env.MCP_PORT || 8787);
 app.listen(port, () => {
   const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter((n) => !cleanSecret(process.env[n]));
   console.log(`MCP server on http://localhost:${port}/mcp  (health: /health)`);
-  console.log(`   flags: run_analysis=${flagOn("ENABLE_RUN_ANALYSIS") ? "on" : "off"}  find_regulatory_refs=${flagOn("ENABLE_FIND_REGULATORY_REFS") ? "on" : "off"}`);
+  console.log(`   flags: run_analysis=${analysisOn() ? "on" : "off"}  find_regulatory_refs=${refsOn() ? "on" : "off"}`);
   if (missing.length) console.log(`   Supabase tools need: ${missing.join(", ")}`);
   console.log(`   Tunnel: cloudflared tunnel --url http://localhost:${port}`);
   console.log(`   Then add https://<tunnel>.trycloudflare.com/mcp as a Streamable HTTP MCP server.`);

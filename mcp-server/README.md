@@ -1,6 +1,6 @@
 # Sterivox MCP server
 
-Streamable HTTP MCP for the deviation tools. `ping` and `check_reading` stay local. Deviation tools read and write Supabase with the service role key. `run_analysis` (Daytona v0) and `find_regulatory_refs` (Olostep) are registered but stay off unless you turn their flags on. `save_report` sets `status` to `draft_ready` and never writes `signed_by` or `signed_at`.
+Streamable HTTP MCP for the deviation tools. `ping` and `check_reading` stay local. Deviation tools read and write Supabase with the service role key. `run_analysis` (Daytona v0 sandbox: baseline mean/std of OK readings, excursion factor, z-score, trend) and `find_regulatory_refs` (Olostep: up to 3 references with title, url, snippet) run when their API key is set, have a 40 s timeout, and return `available: false` instead of failing. Every `save_report` appends to `audit_log` as a hash chain (`hash = sha256(prev_hash + canonical JSON payload)`); `verify_audit_chain` recomputes it. `save_report` sets `status` to `draft_ready` and never writes `signed_by` or `signed_at`.
 
 ## Run
 
@@ -17,10 +17,10 @@ Environment is loaded from the repo-root `.env` (`../.env`). Do not print that f
 | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Required for deviation tools |
 | `MCP_PORT` | Listen port, default `8787` |
-| `ENABLE_RUN_ANALYSIS` | `true` runs Daytona v0. Default off |
-| `DAYTONA_API_KEY` | Used only when analysis is on |
-| `ENABLE_FIND_REGULATORY_REFS` | `true` calls Olostep. Default off |
-| `OLOSTEP_API_KEY` | Used only when regulatory lookup is on |
+| `DAYTONA_ENABLED` | `false` turns Daytona off. Default: on when `DAYTONA_API_KEY` is set (`ENABLE_RUN_ANALYSIS` still works) |
+| `DAYTONA_API_KEY` | Daytona key |
+| `OLOSTEP_ENABLED` | `false` turns Olostep off. Default: on when `OLOSTEP_API_KEY` is set (`ENABLE_FIND_REGULATORY_REFS` still works) |
+| `OLOSTEP_API_KEY` | Olostep key |
 
 Health check: [http://localhost:8787/health](http://localhost:8787/health)
 
