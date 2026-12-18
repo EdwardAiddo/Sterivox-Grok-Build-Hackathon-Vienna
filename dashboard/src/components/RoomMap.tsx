@@ -251,8 +251,8 @@ function ZoneTile({
     mm.add('(prefers-reduced-motion: no-preference)', () => {
       gsap.fromTo(
         ring,
-        { autoAlpha: 0.95, scale: 1 },
-        { autoAlpha: 0.28, scale: 1.035, duration: 1.6, ease: 'sterivox', repeat: -1, yoyo: true },
+        { autoAlpha: 1 },
+        { autoAlpha: 0.35, duration: 0.8, ease: 'sine.inOut', repeat: -1, yoyo: true },
       )
     })
     return () => mm.revert()

@@ -121,6 +121,7 @@ function Chart({ series, action, alert }: { series: Reading[]; action: number | 
             <title>{`${formatTime(reading.taken_at)} · ${formatCount(reading.um_0_5)} particles`}</title>
           </circle>
         ))}
+        {last.status !== 'OK' ? <circle cx={x(last)} cy={y(last.um_0_5)} r={6} className="last-halo" /> : null}
         <text x={x(last)} y={y(last.um_0_5) - 12} textAnchor="end" className={last.status === 'OK' ? 'value-label' : 'value-label hot'}>
           {formatCount(last.um_0_5)}
         </text>

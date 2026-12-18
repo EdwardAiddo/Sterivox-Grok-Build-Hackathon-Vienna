@@ -125,7 +125,7 @@ function ZoneBox({
         roughness={0.82}
         metalness={0}
         emissive={status === 'ACTION' ? '#9b1c1c' : '#000000'}
-        emissiveIntensity={status === 'ACTION' ? 0.16 : 0}
+        emissiveIntensity={status === 'ACTION' ? 0.55 : 0}
       />
       <Edges threshold={20} color="#e7f3ee" lineWidth={1} />
       <Html position={layout.label} center distanceFactor={12} zIndexRange={[12, 0]} wrapperClass="zone-label">
