@@ -57,7 +57,7 @@ export function CleanroomCall({ roomName, onClose }: { roomName: string | null; 
   useGSAP(
     () => {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      gsap.fromTo(panelRef.current, { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.45, ease: 'power3.out' })
+      gsap.fromTo(panelRef.current, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.22, ease: 'power2.out' })
     },
     { scope: panelRef },
   )

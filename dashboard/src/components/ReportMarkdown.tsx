@@ -16,7 +16,7 @@ export function ReportMarkdown({ markdown, reveal }: { markdown: string; reveal:
       gsap.from(nodes, {
         autoAlpha: 0,
         y: 18,
-        duration: 0.5,
+        duration: 0.22,
         stagger: 0.08,
         ease: 'power2.out',
       })

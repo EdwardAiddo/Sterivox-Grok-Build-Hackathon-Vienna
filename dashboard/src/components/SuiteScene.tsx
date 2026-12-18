@@ -21,7 +21,7 @@ const COLOR: Record<ReadingStatus | 'waiting', string> = {
   OK: '#1f7a4d',
   ALERT: '#a56b12',
   ACTION: '#9b1c1c',
-  waiting: '#5c7268',
+  waiting: '#8a847a',
 }
 
 export default function SuiteScene({
@@ -42,10 +42,10 @@ export default function SuiteScene({
 
   return (
     <Canvas camera={{ position: [7.6, 6.6, 8.4], fov: 28 }} dpr={[1, 1.5]}>
-      <color attach="background" args={['#1a2e28']} />
-      <ambientLight intensity={0.88} color="#f4fbf8" />
-      <hemisphereLight args={['#f4fbf8', '#1a2e28', 0.38]} />
-      <directionalLight position={[4, 9, 5]} intensity={0.42} color="#f7faf8" />
+      <color attach="background" args={['#e7e3db']} />
+      <ambientLight intensity={0.95} color="#f7f4ef" />
+      <hemisphereLight args={['#f7f4ef', '#d4cfc6', 0.45]} />
+      <directionalLight position={[4, 9, 5]} intensity={0.5} color="#ffffff" />
       {zones.filter((zone) => known.has(zone.id)).map((zone) => (
         <ZoneBox
           key={zone.id}
@@ -125,9 +125,9 @@ function ZoneBox({
         roughness={0.82}
         metalness={0}
         emissive={status === 'ACTION' ? '#9b1c1c' : '#000000'}
-        emissiveIntensity={status === 'ACTION' ? 0.55 : 0}
+        emissiveIntensity={status === 'ACTION' ? 0.22 : 0}
       />
-      <Edges threshold={20} color="#e7f3ee" lineWidth={1} />
+      <Edges threshold={20} color="#1c1b19" lineWidth={1} />
       <Html position={layout.label} center distanceFactor={12} zIndexRange={[12, 0]} wrapperClass="zone-label">
         {deviation ? (
           <button type="button" className="zone-float" onClick={open} aria-label={`${label}, grade ${zone.grade}`}>

@@ -14,6 +14,7 @@ import { TrendChart } from './components/TrendChart'
 import { ViewModeToggle } from './components/ViewModeToggle'
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs'
 import { Tooltip } from './components/ui/tooltip'
+import { attachSquircles } from './components/squircles'
 import { useDashboard } from './hooks/useDashboard'
 import { formatCount, formatDuration, formatTime, latestByZone } from './lib/format'
 import { useViewMode } from './lib/view-mode'
@@ -28,6 +29,7 @@ export default function App() {
   const { mode, guided } = useViewMode()
   const route = useRoute()
   const [callOpen, setCallOpen] = useState(false)
+  useEffect(() => attachSquircles(document.getElementById('root')), [])
   const screen = route.screen
   const selected = data.deviations.find((item) => item.id === route.deviationId) ?? null
 
