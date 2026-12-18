@@ -14,7 +14,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
 
 from dotenv import load_dotenv
 from livekit.agents import (
@@ -178,7 +177,7 @@ async def log_reading(
     zone: str,
     um_0_5: int,
     um_5: int,
-    source: Literal["camera", "voice"] = "voice",
+    source: str = "voice",
     operator_id: str = "OP-07",
 ) -> dict:
     """Log a confirmed particle-counter reading. Code compares it to the EU GMP Annex 1 limits.
@@ -221,17 +220,25 @@ async def log_reading(
         rows = res.data or []
         if not rows or rows[0].get("id") is None:
             raise ToolError("I couldn't save that reading. Please try again or call QA.")
-        return rows[0]["id"]
+        rid = rows[0]["id"]
+        dev = _insert_deviation(client, rid, match) if status == "ACTION" else None
+        return rid, dev
 
-    reading_id = await _db(_insert)
-    logger.info("log_reading %s grade %s: %s / %s -> %s id=%s", match, grade, um05, um5, status, reading_id)
-    return {
+    reading_id, dev_id = await _db(_insert)
+    logger.info("log_reading %s grade %s: %s / %s -> %s id=%s dev=%s", match, grade, um05, um5, status, reading_id, dev_id)
+    result = {
         "reading_id": reading_id,
         "zone": match,
         "grade": grade,
         "status": status,
         "limits": {"alert_0_5um": alert, "action_0_5um": action, "action_5um": action5},
     }
+    if dev_id:
+        reading = {"id": reading_id, "um_0_5": um05, "um_5": um5, "status": status}
+        _arm_statement_timeout(dev_id, _webhook_payload(dev_id, reading, match))
+        result["deviation_id"] = dev_id
+        result["deviation_opened"] = True
+    return result
 
 
 def _webhook_lock_for_loop() -> asyncio.Lock:
@@ -274,13 +281,22 @@ def _post_grokbot(payload: dict) -> bool:
 
 
 def _webhook_payload(deviation_id: str, reading: dict, zone: str) -> dict:
+    grade = ZONES.get(zone)
+    alert, action, action5 = LIMITS.get(grade, (None, None, None))
     return {
+        "event": "deviation_opened",
         "deviation_id": deviation_id,
-        "reading_id": reading["id"],
         "zone": zone,
-        "um_0_5": reading["um_0_5"],
-        "um_5": reading["um_5"],
-        "status": reading["status"],
+        "grade": grade,
+        "reading": {
+            "reading_id": reading["id"],
+            "um_0_5": reading["um_0_5"],
+            "um_5": reading["um_5"],
+            "status": reading["status"],
+        },
+        "limits": {"alert_0_5um": alert, "action_0_5um": action, "action_5um": action5},
+        "status_decided_by": "code (EU GMP Annex 1 limits)",
+        "instructions": "Investigate with get_deviation(deviation_id) and save a DRAFT with save_report.",
     }
 
 
@@ -320,6 +336,29 @@ def _arm_statement_timeout(deviation_id: str, payload: dict) -> None:
     )
 
 
+def _insert_deviation(client, rid: int, zone: str) -> str:
+    """Insert a deviation row with a fresh DEV-26-xxxx id (retries on id collision)."""
+    last_error: BaseException | None = None
+    for _ in range(6):
+        dev_id = f"DEV-26-{random.randint(0, 9999):04d}"
+        try:
+            res = (
+                client.table("deviations")
+                .insert({"id": dev_id, "reading_id": rid, "zone_id": zone, "status": "open"})
+                .execute()
+            )
+        except Exception as exc:
+            if "23505" in str(exc) or "duplicate" in str(exc).lower():
+                last_error = exc
+                continue
+            raise
+        if res.data:
+            return dev_id
+    if last_error is not None:
+        logger.error("deviation id collision (%s)", _safe_err(last_error))
+    raise ToolError("I couldn't open a deviation number. Please try again or call QA.")
+
+
 @function_tool
 async def open_deviation(reading_id: int, zone: str) -> dict:
     """Open a deviation for an action-limit reading. Inserts only; QA is notified when the
@@ -352,32 +391,7 @@ async def open_deviation(reading_id: int, zone: str) -> dict:
         reading = rows[0]
         if str(reading.get("zone_id")) != match:
             raise ToolError("That reading is for a different zone. Please log it again.")
-        last_error: BaseException | None = None
-        for _ in range(6):
-            dev_id = f"DEV-26-{random.randint(0, 9999):04d}"
-            try:
-                res = (
-                    client.table("deviations")
-                    .insert(
-                        {
-                            "id": dev_id,
-                            "reading_id": rid,
-                            "zone_id": match,
-                            "status": "open",
-                        }
-                    )
-                    .execute()
-                )
-            except Exception as exc:
-                if "23505" in str(exc) or "duplicate" in str(exc).lower():
-                    last_error = exc
-                    continue
-                raise
-            if res.data:
-                return dev_id, reading
-        if last_error is not None:
-            logger.error("deviation id collision (%s)", _safe_err(last_error))
-        raise ToolError("I couldn't open a deviation number. Please try again or call QA.")
+        return _insert_deviation(client, rid, match), reading
 
     dev_id, reading = await _db(_insert)
     _arm_statement_timeout(dev_id, _webhook_payload(dev_id, reading, match))
@@ -445,7 +459,7 @@ async def add_operator_statement(deviation_id: str, statement: str) -> dict:
 
 
 @function_tool
-async def log_intervention(zone: str, kind: str, glove_port: str | None = None) -> dict:
+async def log_intervention(zone: str, kind: str, glove_port: str = "") -> dict:
     """Record an intervention the operator just reported.
 
     Args:
@@ -508,9 +522,11 @@ the display, and "voice" when the operator spoke them. You never decide pass or 
 you repeat the status the tool returned.
 - OK: "Logged, within limits."
 - ALERT: say it is above the alert limit and ask for a repeat measurement in 5 minutes.
-- ACTION: say clearly that it is an action-limit excursion, call open_deviation, tell the operator
-  QA is notified, and ask: "Was there any intervention or event in the last 10 minutes?"
-  Save their answer with add_operator_statement.
+- ACTION: log_reading has already opened a deviation (deviation_id in the result). Say clearly that it
+  is an action-limit excursion, give the deviation number, say QA is being notified, and ask:
+  "Was there any intervention or event in the last 10 minutes?" Save their answer with
+  add_operator_statement, then say "Thank you, QA has it."
+Keep every reply to one or two short sentences.
 
 Interventions: when the operator reports an intervention (the line, the reason, and a glove port
 if they name one), call log_intervention.
@@ -542,6 +558,10 @@ async def entrypoint(ctx: JobContext):
     def _on_error(ev):
         logger.error("session error: %s", ev.error)
 
+    @session.on("function_tools_executed")
+    def _on_tools(ev):
+        logger.info("tools executed: %s", [c.name for c in ev.function_calls])
+
     @session.on("close")
     def _on_close(ev):
         logger.info("session closed: %s", ev.reason)
@@ -549,7 +569,7 @@ async def entrypoint(ctx: JobContext):
     await session.start(
         agent=Agent(
             instructions=INSTRUCTIONS,
-            tools=[log_reading, open_deviation, add_operator_statement, log_intervention],
+            tools=[log_reading, add_operator_statement, log_intervention],
         ),
         room=ctx.room,
     )
