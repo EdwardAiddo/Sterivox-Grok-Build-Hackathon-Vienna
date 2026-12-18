@@ -939,3 +939,20 @@ button.feed-row:hover { background: #e7f3ee; }
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand-slot { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
 .brand-mark { display: block; width: 36px; height: 36px; object-fit: contain; }
+
+/* Trend chart: fills the card */
+.chart-wrap { width: 100%; }
+.chart-wrap .chart { width: 100%; height: 240px; }
+.band-ok { fill: #e4f2ec; }
+.band-alert { fill: #fbefd9; }
+.band-action { fill: #f9e1e1; }
+.series-area { fill: #0c4f48; opacity: 0.08; }
+.chart-wrap .series { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw-line 0.9s ease-out; }
+@keyframes draw-line { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: reduce) { .chart-wrap .series { animation: none; } }
+.chart-wrap .axis { font-size: 12.5px; }
+.tone-action-text { fill: #9b1c1c; font-weight: 700; }
+.tone-alert-text { fill: #8a5a10; font-weight: 700; }
+.value-label { font: 700 14px var(--sans); fill: #0c4f48; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
+.value-label.hot { fill: #9b1c1c; }
+.chart-wrap .dot { cursor: pointer; stroke: #ffffff; stroke-width: 1.5; }
